@@ -810,6 +810,12 @@ class Backlog3Commands:
         g.attach(name, 1, 1, 1, 1)
         g.attach(Gtk.Label(label="Initials:", xalign=0), 0, 2, 1, 1)
         g.attach(initials, 1, 2, 1, 1)
+        # the field round the slide: one setting for the whole suite (backdrop.py)
+        from . import backdrop
+        bdrow, bdnote, save_backdrop = backdrop.options_row(d)
+        g.attach(Gtk.Label(label="Backdrop:", xalign=0), 0, 3, 1, 1)
+        g.attach(bdrow, 1, 3, 1, 1)
+        g.attach(bdnote, 1, 4, 1, 1)
         nb.append_page(g, Gtk.Label(label="General"))
         p = Gtk.Grid(row_spacing=8, column_spacing=10, margin=12)
         spell = Gtk.CheckButton(label="Check spelling as you type")
@@ -850,6 +856,7 @@ class Backlog3Commands:
             settings["user_initials"] = initials.get_text()
             settings["spell_as_you_type"] = spell.get_active()
             settings["autorecover_minutes"] = ar_n.get_value_as_int() if ar.get_active() else 0
+            save_backdrop()
             want = embed.get_active()
             if want != (self.deck.pres_attr("embedTrueTypeFonts") in ("1", "true")):
                 self.deck.set_pres_attr("embedTrueTypeFonts", "1" if want else None)

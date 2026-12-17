@@ -92,6 +92,8 @@ class SlideCanvas(Gtk.Box):
                              Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.KEY_PRESS_MASK |
                              Gdk.EventMask.FOCUS_CHANGE_MASK)
         self.area.connect("draw", self.on_draw)
+        from . import backdrop
+        backdrop.watch_widget(self.area)
         self.area.connect("button-press-event", self.on_press)
         self.area.connect("button-release-event", self.on_release)
         self.area.connect("motion-notify-event", self.on_motion)
@@ -226,8 +228,8 @@ class SlideCanvas(Gtk.Box):
             self._shown_pct = pct
             GLib.idle_add(lambda: (self.win.status.show_zoom(pct), False)[1])
         aw, ah = area.get_allocated_width(), area.get_allocated_height()
-        cr.set_source_rgb(0.90, 0.90, 0.90)
-        cr.paint()
+        from . import backdrop
+        backdrop.paint(area, cr, self.scroller)     # grey, a picture or glass: File > Options
         if self.deck is None or self.deck.slide_count() == 0:
             cr.set_source_rgb(0.45, 0.45, 0.45)
             cr.select_font_face("Sans")
