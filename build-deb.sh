@@ -24,7 +24,7 @@ STALE="$(find "$HERE/engine/src" "$HERE/engine/Cargo.toml" -newer "$ENGINE" 2>/d
   echo "$STALE" | sed 's#^#  #' >&2
   echo "run engine/build-jammy.sh first (or set BPSS_SLIDES_ENGINE)" >&2; exit 1; }
 install -m 644 "$ENGINE" "$STAGE/usr/lib/bpss-slides/slides_core.so"
-cp -a "$HERE/share/templates" "$HERE/share/iconset" "$STAGE/usr/share/bpss-slides/"
+cp -a "$HERE/share/templates" "$HERE/share/iconset" "$HERE/share/backdrops" "$STAGE/usr/share/bpss-slides/"
 mkdir -p "$STAGE/usr/share/doc/bpss-slides"
 cp "$HERE/NOTICE" "$STAGE/usr/share/doc/bpss-slides/NOTICE"
 mkdir -p "$STAGE/DEBIAN"

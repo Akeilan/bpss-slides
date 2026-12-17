@@ -1,7 +1,7 @@
 """Presentations: slide shows. Part of the Basic Productivity Software Suite."""
 import os
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 APP_NAME = "Presentations"
 APP_ID = "org.bpss.Slides"
 SHARE = (os.environ.get("BPSS_SLIDES_SHARE")

@@ -166,6 +166,8 @@ class SlidesApp(Gtk.Application):
         from . import appearance
         self._dark_css = Gtk.CssProvider()
         self._dark_css.load_from_path(os.path.join(os.path.dirname(__file__), "theme-dark.css"))
+        self._light_css = Gtk.CssProvider()      # Solarpunk Dream: the light look
+        self._light_css.load_from_path(os.path.join(os.path.dirname(__file__), "solarpunk.css"))
         appearance.apply_initial()
         self._apply_dark(appearance.is_dark())
         appearance.on_change(self._apply_dark)
@@ -191,9 +193,11 @@ class SlidesApp(Gtk.Application):
         if screen is None:
             return
         if dark:
+            Gtk.StyleContext.remove_provider_for_screen(screen, self._light_css)
             Gtk.StyleContext.add_provider_for_screen(screen, self._dark_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         else:
             Gtk.StyleContext.remove_provider_for_screen(screen, self._dark_css)
+            Gtk.StyleContext.add_provider_for_screen(screen, self._light_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
         from . import icons
         icons.restyle()
         for w in Gtk.Window.list_toplevels():

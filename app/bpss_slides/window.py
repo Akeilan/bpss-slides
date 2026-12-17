@@ -51,6 +51,8 @@ SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54,
 class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommands, SmartArtCommands, ChartCommands, ShowCommands, MasterCommands, PictureCommands, ReviewCommands, AnimationCommands, MoreCommands, Gtk.ApplicationWindow):
     def __init__(self, app, path=None, twin=None):
         Gtk.ApplicationWindow.__init__(self, application=app)
+        from . import backdrop
+        backdrop.prepare_window(self)
         self.app = app
         self.path = None
         self.untitled = None
