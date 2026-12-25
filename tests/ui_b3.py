@@ -421,6 +421,11 @@ try:
         z = zipfile.ZipFile(out)
         check(any(corkembed.is_diagram(z.read(n)) for n in z.namelist() if n.startswith("ppt/media/")),
               "the saved presentation carries the diagram")
+    # the stand-in Cork lingers 0.6 s after its save; let it close first, or the double-click
+    # below just finds it still open (a save made faster by zip 9 lost that race)
+    t0 = time.time()
+    while time.time() - t0 < 8 and any(e.running() for e in win.__dict__.get("_diagram_edits", {}).values()):
+        pump(0.2)
     del os.environ["BPSS_CORK"]
     oldpath = os.environ.get("PATH", "/usr/bin:/bin")
     os.environ["PATH"] = "/nonexistent"
