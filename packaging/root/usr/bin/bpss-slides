@@ -3,4 +3,10 @@
 export BPSS_SLIDES_SHARE=/usr/share/bpss-slides
 PYTHONPATH=/usr/lib/bpss-slides${PYTHONPATH:+:$PYTHONPATH}
 export PYTHONPATH
-exec "${BPSS_PYTHON:-/usr/bin/python3}" -m bpss_slides "$@"
+# The folder the launcher is started from is kept off the module path, so modules lying there (a
+# download named gi.py, say) are never imported in place of the app's own. This is what python3 -P
+# does (3.11 and later), done by hand so that it works on 22.04's Python 3.10 too: "-c" puts the
+# working folder ("") first, and it is taken off before anything of the app's is imported.
+exec "${BPSS_PYTHON:-/usr/bin/python3}" -c 'import runpy, sys
+sys.path[:] = [p for p in sys.path if p not in ("", ".")]
+runpy.run_module("bpss_slides", run_name="__main__", alter_sys=True)' "$@"
