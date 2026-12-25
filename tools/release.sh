@@ -25,7 +25,7 @@ XD=${XD:-98}
 [ "$XD" = 0 ] && { echo "XD=0 is the desktop's own display: use an Xvfb display" >&2; exit 1; }
 OUT="${OUT:-$(dirname "$R")/build}"
 V=$(sed -n 's/^Version: //p' "$R/packaging/DEBIAN/control")
-UI_TESTS=${UI_TESTS:-ui_basic.py ui_more.py ui_anim.py ui_review.py ui_master.py ui_show2.py ui_objects.py ui_media.py ui_b3.py ui_ink_replay.py ui_backlog12.py ui_sr.py}
+UI_TESTS=${UI_TESTS:-ui_basic.py ui_more.py ui_anim.py ui_review.py ui_master.py ui_show2.py ui_objects.py ui_media.py ui_b3.py ui_ink_replay.py ui_backlog12.py ui_sr.py ui_awake.py}
 INST_TESTS=${INST_TESTS:-ui_basic.py ui_review.py ui_master.py ui_show2.py ui_objects.py ui_media.py ui_b3.py ui_backlog12.py ui_sr.py}
 mkdir -p "$OUT"
 DISPLAY=:$XD xdpyinfo >/dev/null 2>&1 || { rm -f /tmp/.X$XD-lock /tmp/.X11-unix/X$XD

@@ -6,6 +6,7 @@ import time
 import cairo
 from gi.repository import Gdk, GLib, Gtk, Pango
 
+from . import awake
 from .core import surface_from
 
 PEN_COLORS = [("Red", (0.9, 0.1, 0.1)), ("Blue", (0.1, 0.3, 0.9)), ("Green", (0.1, 0.6, 0.2)),
@@ -68,7 +69,29 @@ class ShowState:
         self.player = None
         self.step = 0
         self.playing = None          # (group, start time)
+        self.awake = awake.Awake()   # the screen stays awake while the show runs (SR-71)
+        self._windows = set()
         self._load_player(at_end=False)
+
+    # ------------------------------------------------------------ keeping the screen awake
+    def attach(self, w):
+        """A window of this show (audience or Presenter View) opened: while any is open and the
+        show has not ended, the screen stays awake."""
+        self._windows.add(w)
+        w.connect("destroy", self._detach)
+        if not self.ended:
+            self.awake.hold()
+
+    def _detach(self, w):
+        self._windows.discard(w)
+        # checked once the current change is over: switching to Presenter View closes the
+        # audience window just before it opens its own
+        GLib.idle_add(self._check_windows)
+
+    def _check_windows(self):
+        if not self._windows:
+            self.awake.release()
+        return False
 
     # ------------------------------------------------------------ animations
     def _load_player(self, at_end=False):
@@ -331,6 +354,7 @@ class ShowState:
             self.go(self.order.index(i))
 
     def end(self):
+        self.awake.release()
         if self.ended:
             return
         if self.rehearse is not None and self.index is not None and self.screen != "end":
@@ -437,6 +461,7 @@ class ShowWindow(Gtk.Window):
         self.hide_pointer = False
         self._idle_cursor = None
         st.listeners.append(self.refresh)
+        st.attach(self)
         self.show_all()
         GLib.idle_add(lambda: (self.start_cameos(), False)[1])
         if monitor is not None:
@@ -1097,6 +1122,7 @@ class PresenterWindow(Gtk.Window):
         self.add(root)
         self.connect("key-press-event", lambda w, e: on_show_key(st, e, self))
         st.listeners.append(self.refresh)
+        st.attach(self)
         self.show_all()
         if monitor is not None:
             geo = monitor.get_geometry()
@@ -1160,6 +1186,24 @@ def start(win, index, presenter=False, order=None, rehearse=False):
         st.use_timings = False
     if not st.order:
         return None
+    try:
+        _open_show_windows(win, st, presenter, rehearse)
+    except Exception:
+        # starting failed part way: nothing is showing, so the screen may sleep again
+        st.awake.release()
+        for w in list(st._windows):
+            w.destroy()
+        raise
+
+    def on_end():
+        if st.ended and not getattr(st, "_done", False):
+            st._done = True
+            win.show_ended(st)
+    st.listeners.append(on_end)
+    return st
+
+
+def _open_show_windows(win, st, presenter, rehearse):
     _k, _o, _d, click, after = st.deck.transition(st.index)
     st.no_click = not click or st.kiosk
     st._schedule_advance(after)
@@ -1182,13 +1226,6 @@ def start(win, index, presenter=False, order=None, rehearse=False):
         st.presenter_window = PresenterWindow(st, None)
     else:
         st.show_window = ShowWindow(st, None)
-
-    def on_end():
-        if st.ended and not getattr(st, "_done", False):
-            st._done = True
-            win.show_ended(st)
-    st.listeners.append(on_end)
-    return st
 
 
 # ---------------------------------------------------------------- transitions
