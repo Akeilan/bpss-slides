@@ -348,5 +348,28 @@ check(clip and os.path.isfile(clip) and open(clip, "rb").read() == b"clip",
 check(tg65["rA"] == "file:///etc/passwd" and tg65["rG"] == "https://example.org/x",
       "SR-65: links not copied are left as they are")
 
+# ---------------------------------------------------------------- SR-84 packaged links from the deck's folder
+# PowerPoint and LibreOffice take a relative external target from the presentation's location
+check(tg65["rC"] == "Linked%20Files/clip%20one%26b%20%231.mp4",
+      "SR-84: a packaged link is written from the deck's folder: %r" % (tg65["rC"],))
+p84 = packfolder.local_path(tg65["rC"], dest65)
+check(p84 and os.path.isfile(p84) and links.resolve(tg65["rC"], dest65) == ("file", p84),
+      "SR-84: and is found from there, by the package code and by the app's links")
+# a deck packaged by an older version (../../Linked%20Files/... from the slide part) still works
+old_dir = os.path.join(T, "old84")
+os.makedirs(os.path.join(old_dir, "Linked Files"))
+open(os.path.join(old_dir, "Linked Files", "a b.txt"), "w").write("old layout")
+src84 = io.BytesIO()
+with zipfile.ZipFile(BLANK) as z, zipfile.ZipFile(src84, "w", zipfile.ZIP_DEFLATED) as w:
+    for it in z.infolist():
+        b = z.read(it.filename)
+        if it.filename == "ppt/slides/_rels/slide1.xml.rels":
+            b = b.replace(b"</Relationships>", rel("rO", "video", "../../Linked%20Files/a%20b.txt") + b"</Relationships>")
+        w.writestr(it, b)
+out84, copied84, missing84 = packfolder.package(src84.getvalue(), "Again.pptx", os.path.join(T, "pack84"), old_dir)
+t84 = {r: t for _p, r, t in packfolder.externals(out84)}
+check(copied84 == ["a b.txt"] and not missing84 and t84["rO"] == "Linked%20Files/a%20b.txt",
+      "SR-84: packaging a deck packaged the old way finds its files and rewrites the links: %r %r" % (copied84, t84))
+
 print("FAILED: %d" % len(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

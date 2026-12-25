@@ -46,7 +46,7 @@ def resolve(target, base_dir):
     plain = unquote(path)
     first = os.path.normpath(os.path.join(base_dir, plain))
     if not os.path.exists(first):
-        # Package into a Folder writes its links from the slide's part (../../Linked Files/...)
+        # Package into a Folder before SR-84 wrote its links from the slide's part (../../Linked Files/...)
         alt = os.path.normpath(os.path.join(base_dir, "ppt", "slides", plain))
         if os.path.exists(alt) and alt.startswith(os.path.join(base_dir, "")):
             return "file", alt

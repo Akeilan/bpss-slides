@@ -181,7 +181,7 @@ check(copied == ["Notes for the talk.txt"], "the file it links to came along: %r
 check(os.path.isfile(os.path.join(dest, packfolder.LINKS_DIR, "Notes for the talk.txt")), "and is beside it")
 check(len(missing) == 1 and "gone.txt" in missing[0], "a link to a file that isn't there is reported: %r" % (missing,))
 tgts = [t for _part, _rid, t in packfolder.externals(deck)]
-check(any(t.startswith("../../Linked%20Files/") for t in tgts), "the link points at the copy: %r" % (tgts,))
+check(any(t.startswith("Linked%20Files/") for t in tgts), "the link points at the copy, from the deck's folder (SR-84): %r" % (tgts,))
 check(any(t == "https://example.org/live" for t in tgts), "a web address is left alone")
 back = P.open(deck)
 check(back.slide_count() == pk.slide_count(), "the packaged deck still opens")

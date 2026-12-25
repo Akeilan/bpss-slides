@@ -126,8 +126,8 @@ def package(deck_bytes, deck_name, dest, base_dir="", password=None, skipped=Non
 
     wanted = {}          # the file on this computer -> its name in the package
     missing = []
-    for _part, _rid, target, typ in externals(bytes(deck_bytes), with_types=True):
-        p = local_path(target, base_dir)
+    for part, _rid, target, typ in externals(bytes(deck_bytes), with_types=True):
+        p = target_file(base_dir, part, target)
         if p is None:
             continue
         content = is_linked_content(typ)
@@ -165,20 +165,22 @@ def package(deck_bytes, deck_name, dest, base_dir="", password=None, skipped=Non
                 if item.filename.endswith(".rels"):
                     xml = data.decode("utf-8", "replace")
 
-                    def fix(m, base_dir=base_dir):
+                    def fix(m, base_dir=base_dir, part=item.filename):
                         tag = m.group(0)
                         if 'TargetMode="External"' not in tag:
                             return tag
                         tgt = re.search(r'Target="([^"]*)"', tag)
                         if not tgt:
                             return tag
-                        p = local_path(_unxml(tgt.group(1)), base_dir)
+                        p = target_file(base_dir, part, _unxml(tgt.group(1)))
                         if p is None or p not in wanted:
                             return tag
                         # a URI reference: every character a file name may hold that a URI may not
                         # (space, #, %, ?, & and the rest) is escaped, then the lot made XML-safe
                         rel = "%s/%s" % (quote(LINKS_DIR), quote(wanted[p]))
-                        return tag[:tgt.start(1)] + _xml("../../" + rel) + tag[tgt.end(1):]
+                        # relative to the deck's own folder, which is where PowerPoint and LibreOffice
+                        # look for an external target (SR-84): not to the slide part inside the package
+                        return tag[:tgt.start(1)] + _xml(rel) + tag[tgt.end(1):]
                     xml = re.sub(r"<Relationship\b[^>]*>", fix, xml)
                     data = xml.encode("utf-8")
                 w.writestr(item, data)

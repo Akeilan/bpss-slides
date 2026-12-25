@@ -241,7 +241,7 @@ try:
     check(os.path.isfile(os.path.join(os.path.dirname(out), packfolder.LINKS_DIR, "Handout.txt")),
           "and the file it links to goes with it")
     tgts = [t for _p, _r, t in packfolder.externals(out)]
-    check(any(t.startswith("../../Linked%20Files/") for t in tgts), "the link points at the copy")
+    check(any(t.startswith("Linked%20Files/") for t in tgts), "the link points at the copy, from the deck's folder (SR-84)")
     win.deck.delete_shapes(0, [psid])
 except Exception:
     traceback.print_exc()
