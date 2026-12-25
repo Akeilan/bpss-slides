@@ -33,7 +33,7 @@ if LC_ALL=C grep -qa '/home/' "$ENGINE"; then
   exit 1
 fi
 install -m 644 "$ENGINE" "$STAGE/usr/lib/bpss-slides/slides_core.so"
-cp -a "$HERE/share/templates" "$HERE/share/iconset" "$HERE/share/backdrops" "$STAGE/usr/share/bpss-slides/"
+cp -a "$HERE/share/templates" "$HERE/share/iconset" "$STAGE/usr/share/bpss-slides/"
 mkdir -p "$STAGE/usr/share/doc/bpss-slides"
 cp "$HERE/NOTICE" "$STAGE/usr/share/doc/bpss-slides/NOTICE"
 N="$(find "$STAGE" -name 'slides_core*.so' | wc -l)"
