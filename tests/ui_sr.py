@@ -174,6 +174,44 @@ try:
     r = MediaCommands.open_object(ObjWin(), 1)
     check(r and r.endswith("Embedded document.shx") and opened, "SR-30: Open writes the copy (a plain extension) and opens it")
     Gtk.show_uri_on_window = real_show_uri
+    # ------------------------------------------------------------ SR-31 embedded fonts kept to this app
+    import struct
+    import subprocess
+    from bpss_slides import eot
+    mono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+    if os.path.exists(mono):
+        ttf = open(mono, "rb").read()
+        n = struct.unpack_from(">H", ttf, 4)[0]
+        tables = {}
+        for k in range(n):
+            tag, _c, off, ln = struct.unpack_from(">4sIII", ttf, 12 + 16 * k)
+            tables[tag] = ttf[off:off + ln]
+        recs, strs = [], b""
+        for nid, text in ((1, "SRUiFace"), (2, "Regular"), (4, "SRUiFace"), (6, "SRUiFace")):
+            b = text.encode("utf-16-be")
+            recs.append(struct.pack(">HHHHHH", 3, 1, 0x409, nid, len(b), len(strs)))
+            strs += b
+        tables[b"name"] = struct.pack(">HHH", 0, len(recs), 6 + 12 * len(recs)) + b"".join(recs) + strs
+        tags = sorted(tables)
+        head = bytearray(struct.pack(">IHHHH", 0x00010000, len(tags), 0, 0, 0))
+        body = b""
+        for tag in tags:
+            head += struct.pack(">4sIII", tag, 0, 12 + 16 * len(tags) + len(body), len(tables[tag]))
+            body += tables[tag] + b"\0" * ((4 - len(tables[tag]) % 4) % 4)
+        face = bytes(head) + body
+        win.deck.set_embedded_fonts([("SRUiFace", [("regular", eot.make(face))])])
+        home_fonts = os.path.join(os.path.expanduser("~"), ".local", "share", "fonts")
+        had = os.path.exists(home_fonts)
+        got = win.install_embedded_fonts()
+        folder = eot.EMBED_DIR
+        check(got == 1 and folder and os.listdir(folder), "SR-31: opening a presentation with an embedded font loads it")
+        check(not folder.startswith(home_fonts) and os.path.exists(home_fonts) == had,
+              "SR-31: into this app's own folder, not ~/.local/share/fonts")
+        check(subprocess.run(["fc-list", ":family=SRUiFace"], capture_output=True, text=True).stdout.strip() == "",
+              "SR-31: other programs don't see it")
+        win.deck.set_embedded_fonts([])
+    else:
+        print("skip SR-31: no DejaVu Sans Mono to test with")
 except Exception:
     traceback.print_exc()
     FAILS.append("exception")

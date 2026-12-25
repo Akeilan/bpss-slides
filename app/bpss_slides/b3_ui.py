@@ -786,10 +786,10 @@ class Backlog3Commands:
             fam, _style, _t = eot.info(ttf)
             if eot.find_font_file(fam or face) is not None:
                 continue                   # installed already
-            eot.install_for_show(ttf, "%s-%s.ttf" % (re.sub(r"\W", "", face), st))
+            eot.install_for_show(ttf, "%s-%s.ttf" % (re.sub(r"\W", "", face), re.sub(r"\W", "", str(st))))
             n += 1
         if n:
-            subprocess.run(["fc-cache", eot.EMBED_DIR], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            eot.fonts_added()
             self.deck.reload_fonts()
             self.canvas.invalidate()
         return n

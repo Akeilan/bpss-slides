@@ -107,23 +107,86 @@ def find_font_file(family, bold=False, italic=False):
     return out[0] if os.path.exists(out[0]) else None
 
 
-EMBED_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "fonts", "bpss-embedded")
+# A presentation's embedded fonts are used by this Presentations only: they go in a folder of its
+# own, made when the first is needed and removed when it ends, that the engine (BPSS_FONT_DIRS) and
+# this process's fontconfig (FcConfigAppFontAddDir) are told about. Nothing is put in the person's
+# own font folder, so the fonts never reach other programs or outlive the app.
+EMBED_DIR = None
+# where earlier versions put them (cleared when found)
+LEGACY_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "fonts", "bpss-embedded")
+
+
+def embed_dir():
+    """This process's folder for embedded fonts (made on first use)."""
+    global EMBED_DIR
+    if EMBED_DIR is None or not os.path.isdir(EMBED_DIR):
+        import atexit
+        import tempfile
+        EMBED_DIR = tempfile.mkdtemp(prefix="bpss-slides-fonts-")         # 0700, this user only
+        atexit.register(remove_installed)
+        dirs = os.environ.get("BPSS_FONT_DIRS")
+        os.environ["BPSS_FONT_DIRS"] = EMBED_DIR + (os.pathsep + dirs if dirs else "")
+    return EMBED_DIR
+
+
+def _fontconfig_add(folder):
+    """Let this process's own font search (fontconfig, and so Pango) see the folder too."""
+    try:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.CDLL(ctypes.util.find_library("fontconfig") or "libfontconfig.so.1")
+        lib.FcConfigAppFontAddDir.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        if not lib.FcConfigAppFontAddDir(None, os.fsencode(folder)):
+            return False
+        try:
+            import gi
+            gi.require_version("PangoCairo", "1.0")
+            from gi.repository import PangoCairo
+            PangoCairo.FontMap.get_default().changed()
+        except Exception:       # noqa: BLE001
+            pass
+        return True
+    except Exception:           # noqa: BLE001
+        return False
 
 
 def install_for_show(data, name):
-    """Put an embedded font where the font search finds it (removed when the app closes)."""
-    os.makedirs(EMBED_DIR, exist_ok=True)
-    path = os.path.join(EMBED_DIR, name)
-    with open(path, "wb") as f:
+    """Put an embedded font where this app's font search finds it (removed when the app closes)."""
+    folder = embed_dir()
+    path = os.path.join(folder, os.path.basename(name) or "font.ttf")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
         f.write(data)
     return path
 
 
+def fonts_added():
+    """The fonts were written: tell this process's fontconfig (the engine reads BPSS_FONT_DIRS
+    when its fonts are reloaded)."""
+    if EMBED_DIR is not None:
+        _fontconfig_add(EMBED_DIR)
+
+
 def remove_installed():
+    global EMBED_DIR
+    import shutil
+    if EMBED_DIR is not None:
+        shutil.rmtree(EMBED_DIR, ignore_errors=True)
+        dirs = [d for d in os.environ.get("BPSS_FONT_DIRS", "").split(os.pathsep) if d and d != EMBED_DIR]
+        if dirs:
+            os.environ["BPSS_FONT_DIRS"] = os.pathsep.join(dirs)
+        else:
+            os.environ.pop("BPSS_FONT_DIRS", None)
+        EMBED_DIR = None
+    remove_legacy()
+
+
+def remove_legacy():
+    """Fonts an older version left in the person's font folder."""
     try:
-        for f in os.listdir(EMBED_DIR):
-            os.remove(os.path.join(EMBED_DIR, f))
-        os.rmdir(EMBED_DIR)
+        for f in os.listdir(LEGACY_DIR):
+            os.remove(os.path.join(LEGACY_DIR, f))
+        os.rmdir(LEGACY_DIR)
     except OSError:
         pass
 

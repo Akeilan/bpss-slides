@@ -203,5 +203,74 @@ check(opened("mailto:a@example.org") == (False, 1, []), "SR-30: a mail link asks
 check(opened("smb://host/x", answer=True) == (True, 1, ["smb://host/x"]), "SR-30: and other addresses open when told to")
 os.chdir(HERE)
 
+# ---------------------------------------------------------------- SR-31 embedded fonts kept to this app
+import subprocess  # noqa: E402
+from bpss_slides import eot  # noqa: E402
+FAKE_HOME = os.path.join(T, "home")
+os.makedirs(FAKE_HOME)
+os.environ["HOME"] = FAKE_HOME
+eot.LEGACY_DIR = os.path.join(FAKE_HOME, ".local", "share", "fonts", "bpss-embedded")
+
+
+def renamed(ttf, family):
+    """The font with its family name changed (so that it is surely not installed)."""
+    n = struct.unpack_from(">H", ttf, 4)[0]
+    tables = {}
+    for k in range(n):
+        tag, _c, off, ln = struct.unpack_from(">4sIII", ttf, 12 + 16 * k)
+        tables[tag] = ttf[off:off + ln]
+    recs, strs = [], b""
+    for nid, text in ((1, family), (2, "Regular"), (4, family), (6, family)):
+        b = text.encode("utf-16-be")
+        recs.append(struct.pack(">HHHHHH", 3, 1, 0x409, nid, len(b), len(strs)))
+        strs += b
+    tables[b"name"] = struct.pack(">HHH", 0, len(recs), 6 + 12 * len(recs)) + b"".join(recs) + strs
+    tags = sorted(tables)
+    out = bytearray(struct.pack(">IHHHH", 0x00010000, len(tags), 0, 0, 0))
+    off = 12 + 16 * len(tags)
+    body = b""
+    for tag in tags:
+        data = tables[tag] + b"\0" * ((4 - len(tables[tag]) % 4) % 4)
+        out += struct.pack(">4sIII", tag, 0, off + len(body), len(tables[tag]))
+        body += data
+    return bytes(out) + body
+
+
+mono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+if os.path.exists(mono):
+    face = renamed(open(mono, "rb").read(), "SRTestFace")
+    fd = d.Presentation.open(BLANK)
+    tb = fd.add_textbox(0, 50.0, 50.0, 600.0, 200.0, "iiii WWWW mmmm")
+    fd.format_runs(0, tb, (0, 0), (0, 14), "font", "SRTestFace")
+    fd.export_png(0, os.path.join(T, "before.png"), 800)
+    path = eot.install_for_show(face, "../SRTestFace-r.ttf")
+    eot.fonts_added()
+    fd.reload_fonts()
+    fd.export_png(0, os.path.join(T, "after.png"), 800)
+    folder = eot.EMBED_DIR
+    check(folder and os.path.dirname(path) == folder and not folder.startswith(FAKE_HOME),
+          "SR-31: an embedded font goes in a folder of this process's, not the font folder at home")
+    check(not os.path.exists(os.path.join(FAKE_HOME, ".local", "share", "fonts")), "SR-31: nothing is written to ~/.local/share/fonts")
+    check(oct(os.stat(folder).st_mode & 0o777) == "0o700", "SR-31: the folder is this user's only")
+    check(open(os.path.join(T, "before.png"), "rb").read() != open(os.path.join(T, "after.png"), "rb").read(),
+          "SR-31: the engine draws with the embedded font")
+    try:
+        gi.require_version("PangoCairo", "1.0")
+        from gi.repository import PangoCairo
+        fams = [f.get_name() for f in PangoCairo.FontMap.get_default().list_families()]
+        check("SRTestFace" in fams, "SR-31: this process's fontconfig sees it")
+    except (ImportError, ValueError):
+        print("skip SR-31: PangoCairo not available")
+    other = subprocess.run(["fc-list", ":family=SRTestFace"], capture_output=True, text=True).stdout.strip()
+    check(other == "", "SR-31: other programs don't see it")
+    os.makedirs(eot.LEGACY_DIR)
+    open(os.path.join(eot.LEGACY_DIR, "Old-r.ttf"), "wb").write(b"x")
+    eot.remove_installed()
+    check(not os.path.exists(folder) and "BPSS_FONT_DIRS" not in os.environ and eot.EMBED_DIR is None,
+          "SR-31: the folder goes when the app ends")
+    check(not os.path.exists(eot.LEGACY_DIR), "SR-31: fonts an older version left at home are cleared")
+else:
+    print("skip SR-31: no DejaVu Sans Mono to test with")
+
 print("FAILED: %d" % len(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
