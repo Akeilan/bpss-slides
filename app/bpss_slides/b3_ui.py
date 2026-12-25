@@ -719,7 +719,8 @@ class Backlog3Commands:
                 self.dialogs.info("The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure "
                                   "to use the correct capitalization.", "Password")
                 continue
-            self.password = pw
+            # kept with the presentation once it is opened (window._load)
+            self._opened_password = pw
             return pkg
 
     # ------------------------------------------------------------ embedded fonts and Options (P3-08)

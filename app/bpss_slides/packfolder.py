@@ -32,9 +32,10 @@ def local_path(target, base_dir):
 
 
 def externals(path):
-    """Every external relationship of a .pptx: (part, id, target)."""
+    """Every external relationship of a .pptx (a path, or the package's bytes): (part, id, target)."""
+    import io
     out = []
-    with zipfile.ZipFile(path) as z:
+    with zipfile.ZipFile(io.BytesIO(path) if isinstance(path, (bytes, bytearray)) else path) as z:
         for name in z.namelist():
             if not name.endswith(".rels"):
                 continue
@@ -50,19 +51,19 @@ def externals(path):
     return out
 
 
-def package(deck_bytes, deck_name, dest, base_dir=""):
+def package(deck_bytes, deck_name, dest, base_dir="", password=None):
     """Write the deck into `dest` with the files it links to beside it, and point the links at
-    the copies. Returns (the deck's path, the files copied, the links that could not be found)."""
+    the copies; a deck with a password is written protected with it. Returns (the deck's path, the
+    files copied, the links that could not be found)."""
+    import io
     os.makedirs(dest, exist_ok=True)
     if not deck_name.lower().endswith((".pptx", ".ppsx", ".potx")):
         deck_name += ".pptx"
     out_deck = os.path.join(dest, deck_name)
-    with open(out_deck, "wb") as f:
-        f.write(deck_bytes)
 
     wanted = {}          # the file on this computer -> its name in the package
     missing = []
-    for _part, _rid, target in externals(out_deck):
+    for _part, _rid, target in externals(bytes(deck_bytes)):
         p = local_path(target, base_dir)
         if p is None:
             continue
@@ -78,37 +79,43 @@ def package(deck_bytes, deck_name, dest, base_dir=""):
                 name = "%s %d%s" % (stem, n, ext)
                 n += 1
             wanted[p] = name
-    if not wanted:
-        return out_deck, [], missing
 
-    links = os.path.join(dest, LINKS_DIR)
-    os.makedirs(links, exist_ok=True)
     copied = []
-    for src, name in wanted.items():
-        shutil.copy2(src, os.path.join(links, name))
-        copied.append(name)
+    if wanted:
+        links = os.path.join(dest, LINKS_DIR)
+        os.makedirs(links, exist_ok=True)
+        for src, name in wanted.items():
+            shutil.copy2(src, os.path.join(links, name))
+            copied.append(name)
 
-    # point every link at the copy beside the deck
-    tmp = out_deck + ".tmp"
-    with zipfile.ZipFile(out_deck) as z, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as w:
-        for item in z.infolist():
-            data = z.read(item.filename)
-            if item.filename.endswith(".rels"):
-                xml = data.decode("utf-8", "replace")
-                def fix(m, base_dir=base_dir):
-                    tag = m.group(0)
-                    if 'TargetMode="External"' not in tag:
-                        return tag
-                    tgt = re.search(r'Target="([^"]*)"', tag)
-                    if not tgt:
-                        return tag
-                    p = local_path(tgt.group(1), base_dir)
-                    if p is None or p not in wanted:
-                        return tag
-                    rel = "%s/%s" % (LINKS_DIR.replace(" ", "%20"), wanted[p].replace(" ", "%20"))
-                    return tag.replace('Target="%s"' % tgt.group(1), 'Target="../../%s"' % rel)
-                xml = re.sub(r"<Relationship\b[^>]*>", fix, xml)
-                data = xml.encode("utf-8")
-            w.writestr(item, data)
-    os.replace(tmp, out_deck)
+        # point every link at the copy beside the deck (in memory: the deck is written once, as it ends)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(bytes(deck_bytes))) as z, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as w:
+            for item in z.infolist():
+                data = z.read(item.filename)
+                if item.filename.endswith(".rels"):
+                    xml = data.decode("utf-8", "replace")
+
+                    def fix(m, base_dir=base_dir):
+                        tag = m.group(0)
+                        if 'TargetMode="External"' not in tag:
+                            return tag
+                        tgt = re.search(r'Target="([^"]*)"', tag)
+                        if not tgt:
+                            return tag
+                        p = local_path(tgt.group(1), base_dir)
+                        if p is None or p not in wanted:
+                            return tag
+                        rel = "%s/%s" % (LINKS_DIR.replace(" ", "%20"), wanted[p].replace(" ", "%20"))
+                        return tag.replace('Target="%s"' % tgt.group(1), 'Target="../../%s"' % rel)
+                    xml = re.sub(r"<Relationship\b[^>]*>", fix, xml)
+                    data = xml.encode("utf-8")
+                w.writestr(item, data)
+        deck_bytes = buf.getvalue()
+
+    if password:
+        from . import crypt
+        deck_bytes = crypt.encrypt(bytes(deck_bytes), password)
+    from . import savefile
+    savefile.write_atomic(out_deck, bytes(deck_bytes))
     return out_deck, sorted(copied), missing

@@ -278,6 +278,8 @@ class SlidesApp(Gtk.Application):
         self.recovery.forget(win)
         if win in self.windows:
             self.windows.remove(win)
+        from . import crypt
+        crypt.keep_passwords([getattr(w, "deck", None) for w in self.windows])
         if not self.windows:
             from . import eot
             eot.remove_installed()

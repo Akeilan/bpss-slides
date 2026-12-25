@@ -74,6 +74,19 @@ class Dialogs:
         d.destroy()
         return {1: "overwrite", 2: "copy"}.get(r, "cancel")
 
+    def confirm(self, text, secondary, ok_label, title=APP_NAME):
+        """A question with Cancel and `ok_label`: True when the second is chosen."""
+        d = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION, text=text)
+        if secondary:
+            d.format_secondary_text(secondary)
+        d.set_title(title)
+        d.add_button("Cancel", 2)
+        d.add_button(ok_label, 1)
+        d.set_default_response(2)
+        r = d.run()
+        d.destroy()
+        return r == 1
+
     def ask_password(self, title, label):
         """A password (typed hidden), or None."""
         d = self._dialog(title)

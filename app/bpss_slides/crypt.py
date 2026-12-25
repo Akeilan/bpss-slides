@@ -23,6 +23,36 @@ class WrongPassword(Exception):
     pass
 
 
+# A presentation's password belongs to the presentation, not to the window showing it: every window
+# on it (View > New Window), AutoRecover, Share > Email and Package into a Folder all find it here.
+# The engine's Presentation takes no attributes, so it is kept by id, with the presentation itself
+# held beside it so that the id can't be reused while the entry is there.
+_PASSWORDS = {}
+
+
+def password_of(deck):
+    """The password this presentation is protected with, or None."""
+    ent = _PASSWORDS.get(id(deck))
+    return ent[1] if ent is not None and ent[0] is deck else None
+
+
+def set_password(deck, password):
+    """Protect this presentation with `password` (None or "" takes the protection off)."""
+    if deck is None:
+        return
+    if password:
+        _PASSWORDS[id(deck)] = (deck, password)
+    else:
+        _PASSWORDS.pop(id(deck), None)
+
+
+def keep_passwords(decks):
+    """Forget the passwords of presentations no longer open (only `decks` are)."""
+    live = {id(d) for d in decks if d is not None}
+    for k in [k for k in _PASSWORDS if k not in live]:
+        del _PASSWORDS[k]
+
+
 def _aes(key, iv, data, decrypt=False):
     from cryptography.hazmat.backends import default_backend
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes

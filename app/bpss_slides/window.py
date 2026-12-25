@@ -49,6 +49,18 @@ SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54,
 
 
 class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommands, SmartArtCommands, ChartCommands, ShowCommands, MasterCommands, PictureCommands, ReviewCommands, AnimationCommands, MoreCommands, Gtk.ApplicationWindow):
+    @property
+    def password(self):
+        """The password of the presentation in this window (kept with the presentation, so every
+        window on it and every copy made of it share it), or None."""
+        from . import crypt
+        return crypt.password_of(getattr(self, "deck", None))
+
+    @password.setter
+    def password(self, pw):
+        from . import crypt
+        crypt.set_password(getattr(self, "deck", None), pw)
+
     def __init__(self, app, path=None, twin=None):
         Gtk.ApplicationWindow.__init__(self, application=app)
         from . import backdrop
@@ -274,6 +286,7 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         self.update_title()
 
     def _load(self, path, ext):
+        self._opened_password = None
         try:
             if ext in IMPORT:
                 deck = self._import_legacy(path)
@@ -281,7 +294,6 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
                 self.path = None
                 self.untitled = os.path.splitext(os.path.basename(path))[0]
             else:
-                self.password = None
                 pkg = self.open_encrypted(path) if ext in (".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm") else None
                 if pkg is not None:
                     fd, tmp = tempfile.mkstemp(suffix=ext, prefix=".bpss-")
@@ -312,6 +324,10 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         emptied, missing = deck.repair()
         self.deck = deck
         self.deck.modified = False
+        from . import crypt
+        crypt.set_password(deck, getattr(self, "_opened_password", None))
+        self._opened_password = None
+        crypt.keep_passwords([w.deck for w in self.app.windows if w is not self] + [deck])
         self.app.add_recent(path)
         self._after_load()
         if emptied or missing:
@@ -810,6 +826,11 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         import subprocess
         import tempfile
         name = os.path.splitext(os.path.basename(self.path or (self.untitled or "Presentation") + ".pptx"))[0]
+        pw = self.password
+        if pdf and pw and not self.dialogs.confirm(
+                "This presentation is protected with a password, but a PDF of it can't be.",
+                "Anyone who gets the PDF can read it. Send it anyway?", "Send PDF"):
+            return None
         d = tempfile.mkdtemp(prefix="bpss-share-")
         path = os.path.join(d, name + (".pdf" if pdf else ".pptx"))
         try:
@@ -819,7 +840,12 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
                 self.canvas.leave_text()
                 was = self.deck.modified
                 from . import savefile
-                savefile.write_atomic(path, savefile.package_as(bytes(self.deck.to_bytes()), "pptx")[0])
+                data = savefile.package_as(bytes(self.deck.to_bytes()), "pptx")[0]
+                if pw:
+                    # the copy sent is protected with the same password as the presentation
+                    from . import crypt
+                    data = crypt.encrypt(data, pw)
+                savefile.write_atomic(path, data)
                 self.deck.modified = was
         except Exception as e:
             self.dialogs.message("%s couldn't make the attachment.\n\n%s" % (APP_NAME, e))
@@ -886,7 +912,7 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         try:
             from . import savefile
             deck, copied, missing = packfolder.package(savefile.package_as(bytes(self.deck.to_bytes()), "pptx")[0],
-                                                       name + ".pptx", dest, base)
+                                                       name + ".pptx", dest, base, password=self.password)
         except OSError as e:
             self.dialogs.message("The package couldn't be written.\n%s" % e)
             return None

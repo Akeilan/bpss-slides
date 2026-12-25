@@ -85,9 +85,11 @@ class Recovery:
         cid = cid or uuid.uuid4().hex
         os.makedirs(folder(), mode=0o700, exist_ok=True)
         data = bytes(d.to_bytes())
-        if getattr(w, "password", None):
-            from . import crypt
-            data = crypt.encrypt(data, w.password)
+        from . import crypt
+        pw = crypt.password_of(d)
+        if pw:
+            # a protected presentation's copy is protected with the same password
+            data = crypt.encrypt(data, pw)
         base = os.path.join(folder(), cid)
         old = os.umask(0o077)
         try:
