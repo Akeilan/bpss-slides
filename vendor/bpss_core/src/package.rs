@@ -61,13 +61,19 @@ pub const REL_OFFICE_DOC: &str =
 impl Package {
     pub fn open(bytes: &[u8]) -> Result<Package, PkgError> {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| PkgError::Zip(e.to_string()))?;
+        // Every part is read from its central directory entry, so a package whose local
+        // headers say something else (another name, size, method or CRC), whose entries
+        // overlap, that names a part twice, or that hides a local header the directory does
+        // not list ("zip cloaking", GHSA-m665-v7pm-7grj) is refused rather than read one way
+        // here and another way by some other tool.
+        zip.validate_header_consistency().map_err(|e| PkgError::Zip(e.to_string()))?;
         let mut entries = Vec::with_capacity(zip.len());
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|e| PkgError::Zip(e.to_string()))?;
             if f.is_dir() {
                 continue;
             }
-            let name = f.name().to_string();
+            let name = f.name().map_err(|e| PkgError::Zip(e.to_string()))?.into_owned();
             // no path tricks inside the package
             if name.contains("..") {
                 continue;
@@ -365,5 +371,109 @@ mod tests {
         assert_eq!(Package::resolve("", "word/document.xml"), "word/document.xml");
         assert_eq!(Package::rels_name("word/document.xml"), "word/_rels/document.xml.rels");
         assert_eq!(Package::rels_name(""), "_rels/.rels");
+    }
+
+    // --- "zip cloaking" (GHSA-m665-v7pm-7grj): a package whose local headers and central
+    // directory disagree could be read one way here and another way by another tool. Refused.
+
+    fn stored_zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(Cursor::new(&mut buf));
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for (n, b) in entries {
+                w.start_file(*n, o).unwrap();
+                w.write_all(b).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        buf
+    }
+
+    fn find(z: &[u8], sig: [u8; 4], name: &str, name_at: usize) -> usize {
+        let nb = name.as_bytes();
+        (0..z.len() - name_at)
+            .find(|&i| z[i..i + 4] == sig && z.get(i + name_at..i + name_at + nb.len()) == Some(nb))
+            .unwrap_or_else(|| panic!("no header for {name}"))
+    }
+    const LOCAL: [u8; 4] = [0x50, 0x4b, 0x03, 0x04];
+    const CENTRAL: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+    const EOCD: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
+
+    fn u16_at(z: &[u8], i: usize) -> usize {
+        u16::from_le_bytes([z[i], z[i + 1]]) as usize
+    }
+
+    /// The package is refused for its headers disagreeing, not for some other fault.
+    fn assert_refused(z: &[u8], what: &str) {
+        match Package::open(z) {
+            Err(PkgError::Zip(m)) => assert!(m.contains("header inconsistency"), "{what}: refused for another reason: {m}"),
+            Err(e) => panic!("{what}: wrong error: {e}"),
+            Ok(_) => panic!("{what}: opened"),
+        }
+    }
+
+    const PARTS: &[(&str, &[u8])] = &[
+        ("[Content_Types].xml", b"<Types/>"),
+        ("ppt/slides/hidden.xml", b"<p:sld>what the scanner never sees</p:sld>"),
+        ("ppt/slides/slide1.xml", b"<p:sld>what the directory lists</p:sld>"),
+    ];
+
+    #[test]
+    fn the_untouched_crafting_base_opens() {
+        let pkg = Package::open(&stored_zip_of(PARTS)).unwrap();
+        assert_eq!(pkg.part_names().len(), 3);
+    }
+
+    #[test]
+    fn a_local_header_naming_another_part_than_the_directory_is_refused() {
+        let mut z = stored_zip_of(PARTS);
+        let i = find(&z, LOCAL, "ppt/slides/slide1.xml", 30);
+        z[i + 30..i + 30 + 21].copy_from_slice(b"ppt/slides/slideX.xml");
+        assert_refused(&z, "a cloaked name");
+    }
+
+    #[test]
+    fn a_local_header_with_another_size_or_crc_than_the_directory_is_refused() {
+        let mut z = stored_zip_of(PARTS);
+        let i = find(&z, LOCAL, "ppt/slides/slide1.xml", 30);
+        z[i + 14] ^= 0xff; // CRC-32 in the local header only
+        assert_refused(&z, "a local CRC that differs");
+        let mut z = stored_zip_of(PARTS);
+        let i = find(&z, LOCAL, "ppt/slides/slide1.xml", 30);
+        z[i + 22] = z[i + 22].wrapping_sub(5); // uncompressed size in the local header only
+        assert_refused(&z, "a local size that differs");
+    }
+
+    #[test]
+    fn a_local_header_the_directory_does_not_list_is_refused() {
+        // hidden.xml leaves the central directory only; its local header and data stay
+        let mut z = stored_zip_of(PARTS);
+        let c = find(&z, CENTRAL, "ppt/slides/hidden.xml", 46);
+        let len = 46 + u16_at(&z, c + 28) + u16_at(&z, c + 30) + u16_at(&z, c + 32);
+        z.drain(c..c + len);
+        let e = (0..z.len() - 3).rev().find(|&i| z[i..i + 4] == EOCD).unwrap();
+        for at in [e + 8, e + 10] {
+            let n = (u16_at(&z, at) - 1) as u16;
+            z[at..at + 2].copy_from_slice(&n.to_le_bytes());
+        }
+        let size = u32::from_le_bytes(z[e + 12..e + 16].try_into().unwrap()) - len as u32;
+        z[e + 12..e + 16].copy_from_slice(&size.to_le_bytes());
+        assert_refused(&z, "a hidden local entry");
+    }
+
+    #[test]
+    fn a_part_named_twice_in_the_directory_is_refused() {
+        let mut z = stored_zip_of(&[
+            ("[Content_Types].xml", b"<Types/>"),
+            ("ppt/a.xml", b"<one/>"),
+            ("ppt/b.xml", b"<two/>"),
+        ]);
+        for (sig, at) in [(LOCAL, 30), (CENTRAL, 46)] {
+            let i = find(&z, sig, "ppt/b.xml", at);
+            z[i + at..i + at + 9].copy_from_slice(b"ppt/a.xml");
+        }
+        assert_refused(&z, "a part named twice");
     }
 }

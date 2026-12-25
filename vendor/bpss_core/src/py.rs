@@ -58,7 +58,7 @@ impl PyEditor {
 
     fn to_bytes<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let b = self.ed.doc.write().map_err(|e| err(e.0))?;
-        Ok(PyBytes::new_bound(py, &b))
+        Ok(PyBytes::new(py, &b))
     }
 
     fn export_pdf(&mut self, path: &str) -> PyResult<()> {
@@ -104,7 +104,7 @@ impl PyEditor {
         let (w, h, stride) = (surf.width(), surf.height(), surf.stride());
         let mut surf = surf;
         let data = surf.data().map_err(|e| err(e.to_string()))?;
-        Ok((w, h, stride, PyBytes::new_bound(py, &data)))
+        Ok((w, h, stride, PyBytes::new(py, &data)))
     }
 
     // --------------------------------------------------------- caret
@@ -451,7 +451,7 @@ impl PyEditor {
     fn table_props<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some((tbl, tr, tc)) = self.ed.cell_of(self.ed.caret.para) else { return Ok(None) };
         let dom = &self.ed.doc.dom;
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         let at = |n: Option<crate::xml::NodeId>, k: &str| n.and_then(|n| dom.attr(n, k)).map(|s| s.to_string());
         let tp = dom.child(tbl, "w:tblPr");
         let ch = |p: Option<crate::xml::NodeId>, k: &str| p.and_then(|p| dom.child(p, k));
@@ -534,7 +534,7 @@ impl PyEditor {
     fn table_info<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some((tbl, _, _)) = self.ed.cell_of(self.ed.caret.para) else { return Ok(None) };
         let dom = &self.ed.doc.dom;
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         let pr = dom.child(tbl, "w:tblPr");
         let style = pr.and_then(|p| dom.child(p, "w:tblStyle")).and_then(|n| dom.attr(n, "w:val")).unwrap_or("");
         d.set_item("style", style)?;
@@ -671,7 +671,7 @@ impl PyEditor {
     /// (twips).
     fn section_info<'py>(&self, py: Python<'py>, sec: usize) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(s) = self.ed.doc.sections.get(sec) else { return Ok(None) };
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("title_pg", s.title_pg)?;
         d.set_item("header", s.header)?;
         d.set_item("footer", s.footer)?;
@@ -704,7 +704,7 @@ impl PyEditor {
         surf.flush();
         let stride = surf.stride();
         let data = surf.data().map(|d| d.to_vec()).unwrap_or_default();
-        Ok((w, h, stride, PyBytes::new_bound(py, &data)))
+        Ok((w, h, stride, PyBytes::new(py, &data)))
     }
 
     fn art_names(&self) -> Vec<&'static str> {
@@ -731,7 +731,7 @@ impl PyEditor {
     /// A section's page: size, margins, gutter (twips), orientation.
     fn page_setup<'py>(&self, py: Python<'py>, sec: usize) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(s) = self.ed.doc.sections.get(sec) else { return Ok(None) };
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("width", s.page_w)?;
         d.set_item("height", s.page_h)?;
         d.set_item("top", s.top)?;
@@ -883,7 +883,7 @@ impl PyEditor {
     }
 
     fn object_image<'py>(&self, py: Python<'py>) -> Option<(Bound<'py, pyo3::types::PyBytes>, String)> {
-        self.ed.object_image().map(|(b, n)| (pyo3::types::PyBytes::new_bound(py, &b), n))
+        self.ed.object_image().map(|(b, n)| (pyo3::types::PyBytes::new(py, &b), n))
     }
 
     fn object_set_image(&mut self, data: &[u8], ext: &str) -> bool {
@@ -1128,7 +1128,7 @@ impl PyEditor {
     /// wrap; None when the text is selected.
     fn selected_object<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(i) = self.ed.selected_object() else { return Ok(None) };
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("page", i.page)?;
         d.set_item("x", i.x)?;
         d.set_item("y", i.y)?;
@@ -1422,7 +1422,7 @@ impl PyEditor {
 
     /// What the ribbon shows for the caret/selection.
     fn state<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         let r = self.ed.current_run_props();
         let p = self.ed.current_para_props();
         let st = &self.ed.doc.styles;
@@ -1622,7 +1622,7 @@ impl PyEditor {
     }
 
     fn chart_workbook<'py>(&mut self, py: Python<'py>, part: &str) -> Option<(String, Bound<'py, pyo3::types::PyBytes>)> {
-        self.ed.chart_workbook(part).map(|(n, b)| (n, pyo3::types::PyBytes::new_bound(py, &b)))
+        self.ed.chart_workbook(part).map(|(n, b)| (n, pyo3::types::PyBytes::new(py, &b)))
     }
 
     fn set_chart_workbook(&mut self, part: &str, xlsx: Vec<u8>) -> bool {
@@ -1909,7 +1909,7 @@ impl PyEditor {
     fn comments<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let mut out = Vec::new();
         for c in self.ed.comments() {
-            let d = PyDict::new_bound(py);
+            let d = PyDict::new(py);
             d.set_item("id", &c.id)?;
             d.set_item("author", &c.author)?;
             d.set_item("initials", &c.initials)?;
@@ -2269,7 +2269,7 @@ impl PyEditor {
     #[pyo3(signature = (notes=false))]
     fn stats<'py>(&self, py: Python<'py>, notes: bool) -> PyResult<Bound<'py, PyDict>> {
         let s = self.ed.stats(notes);
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("pages", s.pages)?;
         d.set_item("words", s.words)?;
         d.set_item("chars", s.chars)?;
@@ -2345,7 +2345,7 @@ impl PyEditor {
     /// {page, x, base, w, asc, desc, display, size} (points)
     fn math_info<'py>(&self, py: Python<'py>, id: u32) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(m) = self.ed.math_info(id as crate::xml::NodeId) else { return Ok(None) };
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         d.set_item("page", m.page)?;
         d.set_item("x", m.x)?;
         d.set_item("base", m.base)?;
@@ -2502,7 +2502,7 @@ fn ui_name(n: &str) -> String {
 
 fn run_dict<'py>(py: Python<'py>, r: &crate::props::RunProps, st: &crate::styles::StyleSheet)
                  -> PyResult<Bound<'py, PyDict>> {
-    let d = PyDict::new_bound(py);
+    let d = PyDict::new(py);
     d.set_item("font", crate::text::family_for(st, r, 'a'))?;
     d.set_item("size", r.size.unwrap_or(20) as f64 / 2.0)?;
     d.set_item("bold", r.bold.unwrap_or(false))?;
@@ -2533,7 +2533,7 @@ fn run_dict<'py>(py: Python<'py>, r: &crate::props::RunProps, st: &crate::styles
 }
 
 fn para_dict<'py>(py: Python<'py>, p: &crate::props::ParaProps) -> PyResult<Bound<'py, PyDict>> {
-    let d = PyDict::new_bound(py);
+    let d = PyDict::new(py);
     d.set_item("align", p.jc.clone().unwrap_or_else(|| "left".into()))?;
     d.set_item("ind_left", p.ind_left.unwrap_or(0))?;
     d.set_item("ind_right", p.ind_right.unwrap_or(0))?;
@@ -2573,7 +2573,7 @@ fn para_dict<'py>(py: Python<'py>, p: &crate::props::ParaProps) -> PyResult<Boun
         })
         .collect();
     d.set_item("tabs", tabs)?;
-    let bd = PyDict::new_bound(py);
+    let bd = PyDict::new(py);
     for (k, b) in [("top", &p.border_top), ("bottom", &p.border_bottom), ("left", &p.border_left),
                    ("right", &p.border_right), ("between", &p.border_between)] {
         if let Some(b) = b {
@@ -2610,7 +2610,9 @@ fn val_named(name: &str, v: &str) -> PropEdit {
     PropEdit::set(name, &[("w:val", v)])
 }
 
-#[pymodule]
+// The editor is an unsendable class built for one thread holding the GIL; since pyo3 0.28 a
+// module claims free-threaded support unless it says otherwise, so it says otherwise.
+#[pymodule(gil_used = true)]
 fn bpss_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEditor>()?;
     Ok(())

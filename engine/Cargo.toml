@@ -20,7 +20,7 @@ freetype-rs = "0.37"
 unicode-linebreak = "0.1"
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-pyo3 = { version = "0.22", features = ["extension-module", "abi3-py310"], optional = true }
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"], optional = true }
 
 [profile.release]
 opt-level = 3

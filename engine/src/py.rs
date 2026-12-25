@@ -41,7 +41,7 @@ pub struct PyPresentation {
 }
 
 fn info_dict<'py>(py: Python<'py>, s: &ShapeInfo) -> PyResult<Bound<'py, PyDict>> {
-    let d = PyDict::new_bound(py);
+    let d = PyDict::new(py);
     d.set_item("id", s.id)?;
     d.set_item("name", &s.name)?;
     d.set_item("kind", &s.kind)?;
@@ -119,7 +119,7 @@ impl PyPresentation {
 
     fn to_bytes<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let b = self.deck.bytes().map_err(err)?;
-        Ok(PyBytes::new_bound(py, &b))
+        Ok(PyBytes::new(py, &b))
     }
 
     #[getter]
@@ -182,7 +182,7 @@ impl PyPresentation {
         surf.flush();
         let stride = surf.stride();
         let data = surf.data().map_err(err)?;
-        let bytes = PyBytes::new_bound(py, &data);
+        let bytes = PyBytes::new(py, &data);
         let list = infos.iter().map(|s| info_dict(py, s)).collect::<PyResult<Vec<_>>>()?;
         Ok((pw, ph, stride, bytes, list))
     }
@@ -268,7 +268,7 @@ impl PyPresentation {
         surf.flush();
         let stride = surf.stride();
         let data = surf.data().map_err(err)?;
-        Ok((pw, ph, stride, PyBytes::new_bound(py, &data)))
+        Ok((pw, ph, stride, PyBytes::new(py, &data)))
     }
 
     // --------------------------------------------------------- slides
@@ -390,7 +390,7 @@ impl PyPresentation {
 
     /// Run properties at a position: dict of b, i, u, strike, sz, font, color.
     fn run_props<'py>(&mut self, py: Python<'py>, i: usize, id: u32, para: usize, off: usize) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         if let Some(r) = self.deck.run_props_at(i, id, para, off) {
             d.set_item("b", r.b.unwrap_or(false))?;
             d.set_item("i", r.i.unwrap_or(false))?;
@@ -411,7 +411,7 @@ impl PyPresentation {
 
     /// Paragraph properties of paragraph `para`: algn, lvl, bullet kind.
     fn para_props<'py>(&mut self, py: Python<'py>, i: usize, id: u32, para: usize) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new_bound(py);
+        let d = PyDict::new(py);
         let part = self.deck.slide_part(i).map_err(err)?;
         let ctx = scene::context(&mut self.deck, &part);
         let (sid, cell) = crate::edit::split_tid(id);
@@ -606,7 +606,7 @@ impl PyPresentation {
     }
 
     fn chart_workbook<'py>(&mut self, py: Python<'py>, part: &str) -> Option<Bound<'py, PyBytes>> {
-        self.deck.chart_workbook(part).map(|b| PyBytes::new_bound(py, &b))
+        self.deck.chart_workbook(part).map(|b| PyBytes::new(py, &b))
     }
 
     fn set_chart_workbook(&mut self, part: &str, data: Vec<u8>) -> PyResult<()> {
@@ -651,7 +651,7 @@ impl PyPresentation {
     }
 
     fn part_bytes<'py>(&mut self, py: Python<'py>, part: &str) -> Option<Bound<'py, PyBytes>> {
-        self.deck.part_bytes(part).map(|b| PyBytes::new_bound(py, &b))
+        self.deck.part_bytes(part).map(|b| PyBytes::new(py, &b))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -789,7 +789,7 @@ impl PyPresentation {
 
     /// What copied shapes refer to (pictures, media, links), to paste them in any presentation.
     fn shape_media<'py>(&mut self, py: Python<'py>, i: usize, xml: &str) -> Vec<(String, String, String, Bound<'py, PyBytes>, String, bool)> {
-        self.deck.shape_media(i, xml).into_iter().map(|(a, b, c, d, e, f)| (a, b, c, PyBytes::new_bound(py, &d), e, f)).collect()
+        self.deck.shape_media(i, xml).into_iter().map(|(a, b, c, d, e, f)| (a, b, c, PyBytes::new(py, &d), e, f)).collect()
     }
 
     #[pyo3(signature = (i, xml, media, dx=0.0, dy=0.0))]
@@ -934,7 +934,7 @@ impl PyPresentation {
     }
 
     fn picture_data<'py>(&mut self, py: Python<'py>, i: usize, id: u32) -> Option<Bound<'py, pyo3::types::PyBytes>> {
-        self.deck.picture_data(i, id).map(|b| pyo3::types::PyBytes::new_bound(py, &b))
+        self.deck.picture_data(i, id).map(|b| pyo3::types::PyBytes::new(py, &b))
     }
 
     /// A picture's crop: fractions cut from (left, top, right, bottom).
@@ -1077,7 +1077,7 @@ impl PyPresentation {
     fn animations<'py>(&mut self, py: Python<'py>, i: usize) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let fx = self.deck.animations(i);
         fx.iter().enumerate().map(|(k, e)| {
-            let d = PyDict::new_bound(py);
+            let d = PyDict::new(py);
             d.set_item("index", k)?;
             d.set_item("spid", e.spid)?;
             d.set_item("class", &e.class)?;
@@ -1170,7 +1170,9 @@ impl PyPresentation {
     }
 }
 
-#[pymodule]
+// The presentation is an unsendable class built for one thread holding the GIL; since pyo3 0.28 a
+// module claims free-threaded support unless it says otherwise, so it says otherwise.
+#[pymodule(gil_used = true)]
 fn slides_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPresentation>()?;
     Ok(())
