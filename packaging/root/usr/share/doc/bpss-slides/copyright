@@ -10,14 +10,8 @@ License: MIT
 Files: usr/share/bpss-slides/iconset/*
 Copyright: The Colibre icon theme authors (LibreOffice)
 License: MPL-2.0 or CC-BY-SA-4.0
-Comment: See COLIBRE-COPYRIGHT.txt in that folder.
-
-License: MIT
-
-Files: usr/share/bpss-video/iconset/*
-Copyright: The Colibre icon theme authors (LibreOffice)
-License: MPL-2.0 or CC-BY-SA-4.0
-Comment: Blues recoloured to match the app.
+Comment: See COLIBRE-COPYRIGHT.txt in that folder. The app recolours the icons when it
+ loads them.
 
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
