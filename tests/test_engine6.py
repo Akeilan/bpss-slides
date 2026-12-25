@@ -11,6 +11,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 T = tempfile.mkdtemp(prefix="slides-sr-")
 os.environ["XDG_DATA_HOME"] = os.path.join(T, "data")
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 import slides_core as d  # noqa: E402
 from bpss_slides import crypt, packfolder, recovery  # noqa: E402
 
@@ -152,6 +155,53 @@ except Exception:
 check(not raised and again is True, "SR-29: AutoRecover keeps running when one copy fails")
 check(rec2._kept[id(good)][0] is not None and os.path.exists(os.path.join(recovery.folder(), rec2._kept[id(good)][0] + ".pptx")),
       "SR-29: and still copies the other presentation")
+
+# ---------------------------------------------------------------- SR-30 links ask before they open
+from bpss_slides import links  # noqa: E402
+base = os.path.join(T, "deckdir")
+os.makedirs(os.path.join(base, "Linked Files"))
+open(os.path.join(base, "notes.txt"), "w").write("beside the deck")
+open(os.path.join(base, "Linked Files", "a b.txt"), "w").write("packaged")
+elsewhere = os.path.join(T, "cwd")
+os.makedirs(elsewhere)
+open(os.path.join(elsewhere, "notes.txt"), "w").write("in the working folder")
+os.chdir(elsewhere)
+check(links.resolve("https://example.org/x", base) == ("web", "https://example.org/x") and
+      links.resolve("HTTP://example.org", base)[0] == "web", "SR-30: http and https are web addresses")
+check(links.resolve("notes.txt", base) == ("file", os.path.join(base, "notes.txt")),
+      "SR-30: a relative link is found from the presentation's folder, not the working folder")
+check(links.resolve("notes.txt", None) == ("file", None), "SR-30: with no folder a relative link points nowhere")
+check(links.resolve("Linked%20Files/a%20b.txt", base) == ("file", os.path.join(base, "Linked Files", "a b.txt")),
+      "SR-30: a link's %20 is a space")
+check(links.resolve("../../Linked%20Files/a%20b.txt", base) == ("file", os.path.join(base, "Linked Files", "a b.txt")),
+      "SR-30: a link Package into a Folder wrote is found beside the deck")
+check(links.resolve("file:///etc/hosts", base) == ("file", "/etc/hosts") and links.resolve("/etc/hosts", base) == ("file", "/etc/hosts"),
+      "SR-30: file addresses and full paths are files")
+check(links.resolve("mailto:a@example.org", base)[0] == "other" and links.resolve("smb://host/share", base)[0] == "other"
+      and links.resolve("file://host/share/x", base)[0] == "other", "SR-30: other addresses are other programs")
+
+asks, shown, said = [], [], []
+ANS = {"v": False}
+links.ask = lambda parent, text, secondary, ok: (asks.append(text), ANS["v"])[1]
+links._show = lambda parent, uri: shown.append(uri)
+
+
+def opened(target, base_dir=base, answer=False):
+    del asks[:], shown[:], said[:]
+    ANS["v"] = answer
+    r = links.open_target(None, target, base_dir, said.append)
+    return r, len(asks), list(shown)
+
+
+check(opened("https://example.org/") == (True, 0, ["https://example.org/"]), "SR-30: a web address opens without asking")
+check(opened("notes.txt") == (False, 1, []), "SR-30: a file link asks first, and Cancel opens nothing")
+r = opened("notes.txt", answer=True)
+check(r[0] and r[2] == ["file://" + os.path.join(base, "notes.txt")], "SR-30: Open opens the file beside the presentation")
+check(opened("notes.txt", base_dir=None) == (False, 0, []) and said, "SR-30: an unsaved presentation's relative link says why it can't open")
+check(opened("missing.txt") == (False, 0, []) and said, "SR-30: a link to a file that isn't there says so")
+check(opened("mailto:a@example.org") == (False, 1, []), "SR-30: a mail link asks first")
+check(opened("smb://host/x", answer=True) == (True, 1, ["smb://host/x"]), "SR-30: and other addresses open when told to")
+os.chdir(HERE)
 
 print("FAILED: %d" % len(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

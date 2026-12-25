@@ -49,10 +49,9 @@ def follow_link(win, target, goto):
     elif target == "end":
         pass
     else:
-        try:
-            Gtk.show_uri_on_window(win, target, Gdk.CURRENT_TIME)
-        except Exception as e:
-            win.dialogs.message("This link can't be opened.\n\n%s" % e)
+        # web addresses open; files and other programs are asked about first (links.py)
+        from . import links
+        links.open_target(win, target, links.deck_folder(win), win.dialogs.message)
 
 
 # ---------------------------------------------------------------- Insert Link dialog

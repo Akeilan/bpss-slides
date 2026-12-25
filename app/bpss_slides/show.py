@@ -1,7 +1,6 @@
 """Slide Show: the full-screen show with PowerPoint's keys and right-click menu, ink and laser
 pointer, black and white screens, and Presenter View (current and next slide, notes, timer)."""
 import math
-import os
 import time
 
 import cairo
@@ -739,8 +738,10 @@ class ShowWindow(Gtk.Window):
                     return (s, a[0], a[1], a[2], None)
         return None
 
-    def perform(self, act):
-        """Run an object's action: its sound first, then where it goes."""
+    def perform(self, act, hover=False):
+        """Run an object's action: its sound first, then where it goes. Passing the pointer over an
+        object (hover) only moves within the presentation and plays sounds: it never opens a
+        program, a file or an address."""
         st = self.st
         s, target, sound, stop, zoom = act
         if stop or sound:
@@ -757,6 +758,8 @@ class ShowWindow(Gtk.Window):
                 st.goto_slide(slides[0])
             return
         if not target:
+            return
+        if hover and not (target.startswith(("slide:", "show:")) or target in ("next", "prev", "first", "last", "end")):
             return
         if target.startswith("show:"):
             shows = st.deck.custom_shows()
@@ -786,12 +789,9 @@ class ShowWindow(Gtk.Window):
         elif t == "end":
             st.end()
         else:
-            if "://" not in t and os.path.exists(os.path.expanduser(t)):
-                t = GLib.filename_to_uri(os.path.abspath(os.path.expanduser(t)), None)
-            try:
-                Gtk.show_uri_on_window(self, t, Gdk.CURRENT_TIME)
-            except Exception:
-                pass
+            # web addresses open; files and other programs are asked about first (links.py)
+            from . import links
+            links.open_target(self, t, links.deck_folder(st.win))
 
     def _erase(self, ev):
         st = self.st
@@ -810,7 +810,7 @@ class ShowWindow(Gtk.Window):
             if hid != getattr(self, "_hover_id", None):
                 self._hover_id = hid
                 if hov is not None:
-                    self.perform(hov)
+                    self.perform(hov, hover=True)
         if st.tool == "arrow" and not self.hide_pointer:
             over = self.link_at(ev.x, ev.y) is not None or self.action_at(ev.x, ev.y, "click") is not None
             if over != getattr(self, "_over_link", False):

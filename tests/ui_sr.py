@@ -96,6 +96,84 @@ try:
     asked[:] = []
     att = win.act_send_attachment("pdf")
     check(att is not None and not asked, "SR-28: an unprotected presentation's PDF is sent without asking")
+    # ------------------------------------------------------------ SR-30 links and objects ask first
+    from bpss_slides import links, show
+    from bpss_slides.review_ui import follow_link
+    from bpss_slides.media_ui import MediaCommands
+    lasks, lshown = [], []
+    LANS = {"v": False}
+    links.ask = lambda parent, text, secondary, ok: (lasks.append(text), LANS["v"])[1]
+    links._show = lambda parent, uri: lshown.append(uri)
+    deckdir = os.path.join(TMP, "deckdir")
+    os.makedirs(deckdir)
+    open(os.path.join(deckdir, "notes.txt"), "w").write("beside")
+    win.path = os.path.join(deckdir, "Talk.pptx")
+    follow_link(win, "notes.txt", win.go_slide)
+    check(len(lasks) == 1 and not lshown, "SR-30: Ctrl+click on a file link in the editor asks first")
+    LANS["v"] = True
+    follow_link(win, "notes.txt", win.go_slide)
+    check(lshown and lshown[-1].endswith("/deckdir/notes.txt"), "SR-30: and opens the file beside the presentation")
+    del lasks[:], lshown[:]
+    follow_link(win, "https://example.org/", win.go_slide)
+    check(not lasks and lshown == ["https://example.org/"], "SR-30: a web link opens without asking")
+    d = win.deck
+    while d.slide_count() < 3:
+        win.run("new-slide")
+        pump(0.1)
+    hs = d.add_shape(0, "rect", 40, 40, 200, 120)
+    js = d.add_shape(0, "rect", 300, 40, 200, 120)
+    d.set_shape_action(0, hs, "hover", "https://example.org/hover", None, False, False)
+    d.set_shape_action(0, js, "hover", "slide:2", None, False, False)
+    st = show.ShowState(win, 0, hidden_too=True)
+    sw = show.ShowWindow(st)
+    pump(0.4)
+    aw, ah = sw.area.get_allocated_width(), sw.area.get_allocated_height()
+    dw, dh = d.size()
+    k = min(aw / dw, ah / dh)
+    ox, oy = (aw - dw * k) / 2, (ah - dh * k) / 2
+    del lasks[:], lshown[:]
+    hov = sw.action_at(ox + 60 * k, oy + 60 * k, "hover")
+    check(hov is not None and hov[1] == "https://example.org/hover", "SR-30: the show finds the mouse-over action")
+    sw.perform(hov, hover=True)
+    pump(0.1)
+    check(not lasks and not lshown, "SR-30: passing the pointer over an object never opens an address")
+    hov = sw.action_at(ox + 320 * k, oy + 60 * k, "hover")
+    sw.perform(hov, hover=True)
+    pump(0.2)
+    check(st.index == 2, "SR-30: a mouse-over that goes to a slide still does")
+    st.goto_slide(0)
+    LANS["v"] = False
+    sw.follow("notes.txt")
+    check(len(lasks) == 1 and not lshown, "SR-30: a file link clicked in the show asks first")
+    del lasks[:]
+    sw.follow("https://example.org/click")
+    check(not lasks and lshown == ["https://example.org/click"], "SR-30: a web link clicked in the show opens")
+    st.end()
+    pump(0.2)
+    d.delete_shapes(0, [hs, js])
+    win.path = None
+
+    class ObjDeck:
+        def embedded_info(self, i, sid):
+            return ("Package", "ppt/embeddings/oleObject1.sh;x")
+
+        def part_bytes(self, part):
+            return b"#!/bin/sh\n"
+
+    class ObjWin:
+        deck, current = ObjDeck(), 0
+        dialogs = win.dialogs
+    del lasks[:]
+    LANS["v"] = False
+    real_show_uri = Gtk.show_uri_on_window
+    opened = []
+    Gtk.show_uri_on_window = lambda parent, uri, t: opened.append(uri)
+    r = MediaCommands.open_object(ObjWin(), 1)
+    check(r is None and len(lasks) == 1 and not opened, "SR-30: opening an embedded object asks first, and Cancel opens nothing")
+    LANS["v"] = True
+    r = MediaCommands.open_object(ObjWin(), 1)
+    check(r and r.endswith("Embedded document.shx") and opened, "SR-30: Open writes the copy (a plain extension) and opens it")
+    Gtk.show_uri_on_window = real_show_uri
 except Exception:
     traceback.print_exc()
     FAILS.append("exception")

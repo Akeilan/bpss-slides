@@ -3,6 +3,7 @@ Video and Audio (with playback through GStreamer), narration recording and scree
 import glob
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -616,8 +617,13 @@ class MediaCommands:
         if not info:
             return None
         prog, part = info
+        ext = re.sub(r"[^A-Za-z0-9]", "", part.rsplit(".", 1)[-1])[:10] or "bin"
+        from . import links
+        if not links.ask(self, "Open the embedded document (%s, .%s) in its own program?" % (prog or "unknown type", ext),
+                         "Documents can hold harmful content. Open it only if you trust where the presentation "
+                         "came from.", "Open"):
+            return None
         data = self.deck.part_bytes(part)
-        ext = part.rsplit(".", 1)[-1]
         path = os.path.join(tempfile.mkdtemp(prefix="bpss-object-"), "Embedded document." + ext)
         with open(path, "wb") as fh:
             fh.write(bytes(data))
