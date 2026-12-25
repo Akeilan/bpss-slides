@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 *.deb
 vendor/bpss_core/target/
+app/bpss_slides/slides_core*.so

@@ -232,7 +232,10 @@ try:
     psid = win.deck.add_shape(0, "rect", 100.0, 400.0, 200.0, 60.0)
     win.deck.set_shape_link(0, psid, note)
     win.dialogs.info = lambda *a, **k: None
+    keep_path = win.path
+    win.path = os.path.join(pdir, "Deck.pptx")        # a hyperlink's file comes along from the deck's own folder
     out = win.package_into(pdir)
+    win.path = keep_path
     check(out and os.path.isfile(out), "Package into a Folder writes the presentation")
     from bpss_slides import packfolder
     check(os.path.isfile(os.path.join(os.path.dirname(out), packfolder.LINKS_DIR, "Handout.txt")),

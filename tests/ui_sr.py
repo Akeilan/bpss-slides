@@ -261,6 +261,48 @@ try:
     finally:
         Gtk.FileChooserNative = keep_fc
         CONFIRM["answer"] = False
+    # ------------------------------------------------------------ SR-65 the recording bar, Compress Media
+    if shutil.which("ffmpeg") and os.environ.get("DISPLAY", "").startswith(":") and os.environ.get("DISPLAY") != ":0":
+        inserted = []
+        keep_ins = win.insert_media
+        win.insert_media = lambda path, kind=None, *a, **k: inserted.append((path, kind))
+        win.start_screen_recording()
+        proc, bar, rec_path = win.screen_rec
+        pump(2.5)
+        bar.close()                                 # the window's own close button, not Stop
+        pump(1.0)
+        end = time.time() + 12
+        while proc.poll() is None and time.time() < end:
+            pump(0.2)
+        check(proc.poll() is not None, "SR-65: closing the recording bar stops the recording")
+        check(win.screen_rec is None and inserted and inserted[0][0] == rec_path and os.path.getsize(rec_path) > 0,
+              "SR-65: and keeps it (put on the slide)")
+        win.insert_media = keep_ins
+        win.deiconify()
+        pump(0.3)
+    else:
+        print("skip SR-65 recording: no ffmpeg or no private X display")
+    from bpss_slides import media_ui
+    fake_dir = os.path.join(TMP, "fakebin")
+    os.makedirs(fake_dir)
+    fake = os.path.join(fake_dir, "ffmpeg")
+    open(fake, "w").write('#!/bin/sh\nfor a; do last="$a"; done\nprintf x > "$last"\nexit 1\n')
+    os.chmod(fake, 0o755)
+    video = b"\0\0\0\x18ftypmp42" + b"v" * 3000
+    win.go_slide(0)
+    vid = win.deck.add_media(0, "video", video, "mp4", media_ui.speaker_icon(), "SRClip", 10.0, 10.0, 100.0, 80.0)
+    vparts = [p for p, _n in win.deck.media_parts() if p.endswith(".mp4")]
+    keep_path_env = os.environ["PATH"]
+    os.environ["PATH"] = fake_dir + os.pathsep + keep_path_env
+    del infos[:]
+    try:
+        win.act_compress_media("standard")
+    finally:
+        os.environ["PATH"] = keep_path_env
+    check(vparts and all(bytes(win.deck.part_bytes(p)) == video for p in vparts),
+          "SR-65: Compress Media keeps the original when ffmpeg fails (even with a smaller file left behind)")
+    check(infos and "couldn't be compressed" in infos[-1], "SR-65: and says so: %r" % (infos[-1:],))
+    win.deck.delete_shapes(0, [vid])
 except Exception:
     traceback.print_exc()
     FAILS.append("exception")

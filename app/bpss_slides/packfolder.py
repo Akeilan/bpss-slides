@@ -10,16 +10,25 @@ LINKS_DIR = "Linked Files"
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
 
+def _unxml(s):
+    return (s.replace("&quot;", '"').replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&amp;", "&"))
+
+
+def _xml(s):
+    return s.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def local_path(target, base_dir):
-    """The file a relationship target points at on this computer, or None for a web address."""
+    """The file a relationship target points at on this computer, or None for a web address (or
+    for a relative target when there is no folder to find it from)."""
+    from urllib.parse import unquote
     t = (target or "").strip()
     if not t:
         return None
     if t.lower().startswith("file:///"):
-        from urllib.parse import unquote
         return unquote(t[7:])
     if t.lower().startswith("file://"):
-        from urllib.parse import unquote
         return unquote(t[5:])
     if _SCHEME.match(t):
         return None                      # http, https, mailto, ms-help and the like
@@ -28,11 +37,60 @@ def local_path(target, base_dir):
     t = t.replace("\\", "/")
     if t.startswith("/") or t.startswith("~"):
         return os.path.expanduser(t)
-    return os.path.normpath(os.path.join(base_dir, t))
+    if not base_dir:
+        return None
+    # a relative target is a URI reference: "Linked%20Files/a%20b.mp4" names "Linked Files/a b.mp4"
+    return os.path.normpath(os.path.join(base_dir, unquote(t)))
 
 
-def externals(path):
-    """Every external relationship of a .pptx (a path, or the package's bytes): (part, id, target)."""
+def target_file(deck_dir, rels_part, target):
+    """The file an external relationship of a packaged deck points at: a relative target is taken
+    from the deck's folder; one written by older versions of Package into a Folder relative to its
+    part (../../Linked%20Files/... from ppt/slides) is still found."""
+    p = local_path(target, deck_dir)
+    if p is None or os.path.exists(p) or not deck_dir or _SCHEME.match(target.strip()) or os.path.isabs(target):
+        return p
+    src_dir = os.path.dirname(os.path.dirname(rels_part or ""))          # ppt/slides/_rels/x.rels -> ppt/slides
+    alt = local_path(target, os.path.join(deck_dir, src_dir))
+    if alt and os.path.exists(alt) and _under(alt, deck_dir):
+        return alt
+    return p
+
+
+# Relationship types whose external target is content the deck shows or plays (linked media,
+# a linked picture, a linked object): these files are what a package is for. A hyperlink is only an
+# address to go to.
+_LINKED_CONTENT = ("/video", "/audio", "/media", "/image", "/oleObject", "/package")
+
+
+def is_linked_content(rel_type):
+    return (rel_type or "").endswith(_LINKED_CONTENT)
+
+
+def _under(path, folder):
+    folder = os.path.join(os.path.realpath(folder), "")
+    return os.path.realpath(path).startswith(folder)
+
+
+def in_scope(path, base_dir, linked_content=True):
+    """Whether a file the deck names may be copied into a package (SR-65): a file in the deck's own
+    folder, or (for linked media and objects) one in the person's home folder outside its hidden
+    folders. Anything else (/etc/passwd, ~/.ssh/..., another person's files) is never copied just
+    because a presentation names it."""
+    if base_dir and os.path.realpath(base_dir) != "/" and _under(path, base_dir):
+        return True
+    if not linked_content:
+        return False
+    home = os.path.realpath(os.path.expanduser("~"))
+    real = os.path.realpath(path)
+    if home == "/" or not _under(real, home):
+        return False
+    return not any(c.startswith(".") for c in os.path.relpath(real, home).split(os.sep))
+
+
+def externals(path, with_types=False):
+    """Every external relationship of a .pptx (a path, or the package's bytes): (part, id, target),
+    with the relationship type as a fourth item when asked. Targets are plain text (XML unescaped)."""
     import io
     out = []
     with zipfile.ZipFile(io.BytesIO(path) if isinstance(path, (bytes, bytearray)) else path) as z:
@@ -46,16 +104,21 @@ def externals(path):
                     continue
                 rid = re.search(r'Id="([^"]+)"', tag)
                 tgt = re.search(r'Target="([^"]*)"', tag)
+                typ = re.search(r'Type="([^"]*)"', tag)
                 if rid and tgt:
-                    out.append((name, rid.group(1), tgt.group(1)))
+                    item = (name, rid.group(1), _unxml(tgt.group(1)))
+                    out.append(item + ((typ.group(1) if typ else ""),) if with_types else item)
     return out
 
 
-def package(deck_bytes, deck_name, dest, base_dir="", password=None):
-    """Write the deck into `dest` with the files it links to beside it, and point the links at
-    the copies; a deck with a password is written protected with it. Returns (the deck's path, the
-    files copied, the links that could not be found)."""
+def package(deck_bytes, deck_name, dest, base_dir="", password=None, skipped=None):
+    """Write the deck into `dest` with the files it uses beside it, and point the links at the
+    copies; a deck with a password is written protected with it. Linked media and objects come along
+    when they are in the deck's folder or the person's home folder; a hyperlink's file only when it
+    is in the deck's own folder. Returns (the deck's path, the files copied, the links that could not
+    be found); files named but not copied because of where they are go into `skipped`."""
     import io
+    from urllib.parse import quote
     os.makedirs(dest, exist_ok=True)
     if not deck_name.lower().endswith((".pptx", ".ppsx", ".potx")):
         deck_name += ".pptx"
@@ -63,12 +126,18 @@ def package(deck_bytes, deck_name, dest, base_dir="", password=None):
 
     wanted = {}          # the file on this computer -> its name in the package
     missing = []
-    for _part, _rid, target in externals(bytes(deck_bytes)):
+    for _part, _rid, target, typ in externals(bytes(deck_bytes), with_types=True):
         p = local_path(target, base_dir)
         if p is None:
             continue
+        content = is_linked_content(typ)
         if not os.path.isfile(p):
-            missing.append(target)
+            if content or (base_dir and _under(p, base_dir)):
+                missing.append(target)
+            continue
+        if not in_scope(p, base_dir, content):
+            if content and skipped is not None and p not in skipped:
+                skipped.append(p)
             continue
         if p not in wanted:
             name = os.path.basename(p)
@@ -103,11 +172,13 @@ def package(deck_bytes, deck_name, dest, base_dir="", password=None):
                         tgt = re.search(r'Target="([^"]*)"', tag)
                         if not tgt:
                             return tag
-                        p = local_path(tgt.group(1), base_dir)
+                        p = local_path(_unxml(tgt.group(1)), base_dir)
                         if p is None or p not in wanted:
                             return tag
-                        rel = "%s/%s" % (LINKS_DIR.replace(" ", "%20"), wanted[p].replace(" ", "%20"))
-                        return tag.replace('Target="%s"' % tgt.group(1), 'Target="../../%s"' % rel)
+                        # a URI reference: every character a file name may hold that a URI may not
+                        # (space, #, %, ?, & and the rest) is escaped, then the lot made XML-safe
+                        rel = "%s/%s" % (quote(LINKS_DIR), quote(wanted[p]))
+                        return tag[:tgt.start(1)] + _xml("../../" + rel) + tag[tgt.end(1):]
                     xml = re.sub(r"<Relationship\b[^>]*>", fix, xml)
                     data = xml.encode("utf-8")
                 w.writestr(item, data)

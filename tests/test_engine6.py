@@ -272,5 +272,81 @@ if os.path.exists(mono):
 else:
     print("skip SR-31: no DejaVu Sans Mono to test with")
 
+# ---------------------------------------------------------------- SR-65 smaller items
+# PDF export says when the file couldn't be written (a full disk) instead of reporting success
+pdeck = d.Presentation.open(BLANK)
+try:
+    pdeck.export_pdf("/dev/full")
+    check(False, "SR-65: a PDF written to a full device is an error")
+except Exception as e:      # noqa: BLE001
+    check(isinstance(e, OSError) or "rror" in str(e), "SR-65: a PDF written to a full device is an error: %r" % e)
+try:
+    pdeck.export_pdf(os.path.join(T, "no-such-folder", "x.pdf"))
+    check(False, "SR-65: a PDF into a missing folder is an error")
+except OSError:
+    check(True, "SR-65: a PDF into a missing folder is an error (an OSError)")
+good = os.path.join(T, "good.pdf")
+pdeck.export_pdf(good)
+check(open(good, "rb").read(5) == b"%PDF-" and not [n for n in os.listdir(T) if n.endswith(".part")],
+      "SR-65: a PDF that can be written still is, with no temporary file left")
+
+# Package into a Folder copies only what the deck uses, from where it may be copied
+from xml.etree import ElementTree as ET  # noqa: E402
+H65 = os.path.join(T, "home65")
+deck_dir = os.path.join(H65, "Talks")
+os.makedirs(os.path.join(H65, ".ssh"))
+os.makedirs(os.path.join(H65, "Videos"))
+os.makedirs(deck_dir)
+open(os.path.join(H65, ".ssh", "id_rsa"), "w").write("private key")
+open(os.path.join(H65, "secret.txt"), "w").write("not for the package")
+open(os.path.join(H65, "Videos", "talk.mp4"), "wb").write(b"video")
+open(os.path.join(deck_dir, "clip one&b #1.mp4"), "wb").write(b"clip")
+open(os.path.join(deck_dir, "handout.txt"), "w").write("handout")
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+
+
+def rel(rid, typ, target):
+    return ('<Relationship Id="%s" Type="%s%s" Target="%s" TargetMode="External"/>' % (rid, R, typ, target)).encode()
+
+
+extra = b"".join([
+    rel("rA", "video", "file:///etc/passwd"),
+    rel("rB", "hyperlink", "file://%s/secret.txt" % H65),
+    rel("rC", "video", "clip%20one&amp;b%20%231.mp4"),
+    rel("rD", "video", "file://%s/.ssh/id_rsa" % H65),
+    rel("rE", "video", "file://%s/Videos/talk.mp4" % H65),
+    rel("rF", "hyperlink", "handout.txt"),
+    rel("rG", "hyperlink", "https://example.org/x"),
+])
+src = io.BytesIO()
+with zipfile.ZipFile(BLANK) as z, zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as w:
+    for it in z.infolist():
+        b = z.read(it.filename)
+        if it.filename == "ppt/slides/_rels/slide1.xml.rels":
+            b = b.replace(b"</Relationships>", extra + b"</Relationships>")
+        w.writestr(it, b)
+keep_home = os.environ["HOME"]
+os.environ["HOME"] = H65
+skipped = []
+dest65 = os.path.join(T, "pack65")
+out65, copied65, missing65 = packfolder.package(src.getvalue(), "Talk.pptx", dest65, deck_dir, skipped=skipped)
+os.environ["HOME"] = keep_home
+check(sorted(copied65) == ["clip one&b #1.mp4", "handout.txt", "talk.mp4"],
+      "SR-65: only linked media in scope and the deck folder's own files are copied: %r" % (copied65,))
+check("/etc/passwd" in skipped and os.path.join(H65, ".ssh", "id_rsa") in skipped,
+      "SR-65: /etc/passwd and ~/.ssh are never copied, and are reported: %r" % (skipped,))
+check(not os.path.exists(os.path.join(dest65, packfolder.LINKS_DIR, "secret.txt")),
+      "SR-65: a hyperlink to a file elsewhere in home is not copied")
+with zipfile.ZipFile(out65) as z:
+    for n in z.namelist():
+        if n.endswith(".rels"):
+            ET.fromstring(z.read(n))         # still well-formed XML
+tg65 = {r: t for _p, r, t in packfolder.externals(out65)}
+clip = packfolder.target_file(dest65, "ppt/slides/_rels/slide1.xml.rels", tg65["rC"])
+check(clip and os.path.isfile(clip) and open(clip, "rb").read() == b"clip",
+      "SR-65: a name with a space, & and # still leads to its copy: %r" % (tg65["rC"],))
+check(tg65["rA"] == "file:///etc/passwd" and tg65["rG"] == "https://example.org/x",
+      "SR-65: links not copied are left as they are")
+
 print("FAILED: %d" % len(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

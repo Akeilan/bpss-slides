@@ -14,6 +14,9 @@ cp -a "$HERE/packaging/root/." "$STAGE/"
 mkdir -p "$STAGE/usr/lib/bpss-slides" "$STAGE/usr/share/bpss-slides"
 cp -a "$HERE/app/bpss_slides" "$STAGE/usr/lib/bpss-slides/"
 find "$STAGE/usr/lib/bpss-slides" -name '__pycache__' -prune -exec rm -rf {} +
+# the engine ships once, beside the package (/usr/lib/bpss-slides/slides_core.so, where core.py
+# finds it); a copy left inside the source package folder never loads and only doubles the .deb
+rm -f "$STAGE/usr/lib/bpss-slides/bpss_slides/"slides_core*.so
 ENGINE="${BPSS_SLIDES_ENGINE:-$HERE/engine/out/slides_core.so}"
 [ -f "$ENGINE" ] || { echo "no engine at $ENGINE: run engine/build-jammy.sh" >&2; exit 1; }
 # A package built from an engine older than its own source ships work that never reaches anyone
@@ -33,6 +36,8 @@ install -m 644 "$ENGINE" "$STAGE/usr/lib/bpss-slides/slides_core.so"
 cp -a "$HERE/share/templates" "$HERE/share/iconset" "$HERE/share/backdrops" "$STAGE/usr/share/bpss-slides/"
 mkdir -p "$STAGE/usr/share/doc/bpss-slides"
 cp "$HERE/NOTICE" "$STAGE/usr/share/doc/bpss-slides/NOTICE"
+N="$(find "$STAGE" -name 'slides_core*.so' | wc -l)"
+[ "$N" = 1 ] || { echo "the engine would ship $N times (want once)" >&2; exit 1; }
 mkdir -p "$STAGE/DEBIAN"
 cp "$HERE/packaging/DEBIAN/"* "$STAGE/DEBIAN/"
 chmod 755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm" "$STAGE/DEBIAN/postrm"

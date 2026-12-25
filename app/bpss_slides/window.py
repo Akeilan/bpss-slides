@@ -944,11 +944,14 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         from . import packfolder
         name = self.title_text()
         dest = os.path.join(where, name + " Package")
-        base = os.path.dirname(self.path) if self.path else where
+        # an unsaved presentation has no folder: its relative links point nowhere yet
+        base = os.path.dirname(os.path.abspath(self.path)) if self.path else ""
+        skipped = []
         try:
             from . import savefile
             deck, copied, missing = packfolder.package(savefile.package_as(bytes(self.deck.to_bytes()), "pptx")[0],
-                                                       name + ".pptx", dest, base, password=self.password)
+                                                       name + ".pptx", dest, base, password=self.password,
+                                                       skipped=skipped)
         except OSError as e:
             self.dialogs.message("The package couldn't be written.\n%s" % e)
             return None
@@ -957,6 +960,10 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         if missing:
             said += "\n\nThese links point at files that aren't there, so they were left as they are:\n" + \
                     "\n".join(missing[:6])
+        if skipped:
+            said += ("\n\nThese files are outside the presentation's folder and your home folder (or in a hidden "
+                     "folder), so they were not copied into the package; their links were left as they are:\n" +
+                     "\n".join(skipped[:6]))
         self.dialogs.info(said)
         return deck
 

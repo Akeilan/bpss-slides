@@ -877,19 +877,24 @@ class Backlog3Commands:
         lines = {"full": 1080, "hd": 720, "standard": 480}.get(quality, 720)
         saved = 0
         done = 0
+        failed = 0
         import shutil
         ff = shutil.which("ffmpeg")
         for part, size in self.deck.media_parts():
             ext = os.path.splitext(part)[1].lower()
             data = bytes(self.deck.part_bytes(part) or b"")
-            new = None
+            new, tried = None, False
             if ext in (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif"):
                 new = self._shrink_picture(data, ext, lines * 2)
             elif ext in (".mp4", ".m4v", ".mov", ".avi", ".wmv", ".mkv", ".webm") and ff:
+                tried = True
                 new = self._transcode(ff, data, ext, ["-vf", "scale=-2:'min(%d,ih)'" % lines, "-c:v", "libx264", "-preset", "veryfast",
                                                       "-crf", "26", "-c:a", "aac", "-b:a", "128k"], ".mp4" if ext in (".mp4", ".m4v") else ext)
             elif ext in (".wav", ".m4a", ".mp3") and ff and size > 1000000:
+                tried = True
                 new = self._transcode(ff, data, ext, ["-b:a", "128k"], ext)
+            if tried and new is None:
+                failed += 1
             if new and len(new) < len(data):
                 self.deck.set_part(part, new, "Compress Media")
                 saved += len(data) - len(new)
@@ -899,6 +904,9 @@ class Backlog3Commands:
         self.changed(structure=True)
         msg = ("Compressed %d media file%s, saving %.1f MB." % (done, "" if done == 1 else "s", saved / 1e6)) if done else \
             "The media in this presentation is already as small as this quality allows."
+        if failed:
+            msg += "\n\n%d video or audio file%s couldn't be compressed and %s kept as %s." % (
+                failed, "" if failed == 1 else "s", "was" if failed == 1 else "were", "it was" if failed == 1 else "they were")
         if not ff:
             msg += "\n\nVideo and audio need ffmpeg, which isn't installed; pictures were compressed."
         self.dialogs.info(msg, "Compress Media")
@@ -930,9 +938,13 @@ class Backlog3Commands:
         with open(src, "wb") as f:
             f.write(data)
         try:
-            subprocess.run([ff, "-y", "-loglevel", "error", "-i", src] + args + [dst], timeout=600,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return open(dst, "rb").read() if os.path.exists(dst) else None
+            r = subprocess.run([ff, "-y", "-loglevel", "error", "-i", src] + args + [dst], timeout=600,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # a failed ffmpeg can leave a cut-short file behind: only a clean finish replaces the
+            # original (SR-65); otherwise the original stays as it was
+            if r.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
+                return None
+            return open(dst, "rb").read()
         except Exception:
             return None
         finally:

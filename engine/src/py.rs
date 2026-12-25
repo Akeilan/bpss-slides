@@ -12,6 +12,26 @@ fn err<E: ToString>(e: E) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
+/// Write `data` to `path` through a file beside it that replaces it only once it is complete, so a
+/// failed write leaves what was there before; the error is the system's (an OSError in Python).
+fn write_replacing(path: &str, data: &[u8]) -> PyResult<()> {
+    use std::io::Write;
+    let dest = std::path::Path::new(path);
+    let dir = dest.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{}.{}.part", name, std::process::id()));
+    let res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, dest)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res.map_err(PyErr::from)
+}
+
 #[pyclass(unsendable, name = "Presentation")]
 pub struct PyPresentation {
     deck: Deck,
@@ -181,7 +201,9 @@ impl PyPresentation {
     #[pyo3(signature = (path, hidden=false))]
     fn export_pdf(&mut self, path: &str, hidden: bool) -> PyResult<()> {
         let (w, h) = self.size();
-        let surf = cairo::PdfSurface::new(w, h, path).map_err(err)?;
+        // drawn into memory, then written: a write that fails (a full disk, a folder that can't be
+        // written to) is an error here rather than a reported success with a cut-short file (SR-65)
+        let surf = cairo::PdfSurface::for_stream(w, h, Vec::<u8>::new()).map_err(err)?;
         {
             let cr = cairo::Context::new(&surf).map_err(err)?;
             for i in 0..self.deck.slides.len() {
@@ -193,7 +215,9 @@ impl PyPresentation {
                 cr.show_page().map_err(err)?;
             }
         }
-        surf.finish();
+        let out = surf.finish_output_stream().map_err(|e| err(e.error))?;
+        let bytes = out.downcast::<Vec<u8>>().map_err(|_| err("the PDF could not be made"))?;
+        write_replacing(path, &bytes)?;
         Ok(())
     }
 

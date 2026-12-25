@@ -894,7 +894,12 @@ class MediaCommands:
         bar.show_all()
         self.screen_rec = (proc, bar, path)
 
+        done = []
+
         def stop(*_):
+            if done:
+                return True
+            done.append(True)
             try:
                 proc.stdin.write(b"q")
                 proc.stdin.flush()
@@ -910,7 +915,11 @@ class MediaCommands:
             self.screen_rec = None
             if os.path.exists(path) and os.path.getsize(path) > 0:
                 self.insert_media(path, "video")
+            return True
         b.connect("clicked", stop)
+        # closing the bar is Stop too (SR-65): the recording is kept and put on the slide, never left
+        # running with nothing on screen to stop it
+        bar.connect("delete-event", stop)
         self.stop_screen_recording = stop
         return path
 
