@@ -75,7 +75,14 @@ class Recovery:
                     continue
                 _cid, ver, when = self._kept[id(d)]
                 if ver != d.version and now - when >= every:
-                    self.keep(w)
+                    try:
+                        self.keep(w)
+                    except Exception:
+                        # one presentation that can't be copied doesn't stop AutoRecover for the
+                        # others, nor for itself next time
+                        import traceback
+                        traceback.print_exc()
+                        self._kept[id(d)] = (_cid, ver, now)        # tried again an interval from now
         return True
 
     def keep(self, w):

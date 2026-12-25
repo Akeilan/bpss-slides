@@ -209,6 +209,7 @@ def write(streams):
     root["start"] = put_chain(bytes(mini)) if mini else END
     root["size"] = len(mini)
     mfat_bytes = b"".join(struct.pack("<I", v) for v in minifat)
+    mfat_bytes += b"\xff" * ((SECTOR - len(mfat_bytes) % SECTOR) % SECTOR)    # unused entries free
     first_mfat = put_chain(mfat_bytes) if minifat else END
     nmfat = (len(mfat_bytes) + SECTOR - 1) // SECTOR
     # the directory
@@ -228,26 +229,36 @@ def write(streams):
         d += b"\0" * 128
         struct.pack_into("<III", d, len(d) - 128 + 68, NOSTREAM, NOSTREAM, NOSTREAM)
     first_dir = put_chain(bytes(d))
-    # the FAT itself (its sectors marked FATSECT)
+    # the FAT itself (its sectors marked FATSECT) and, past the 109 the header lists, the DIFAT
+    # sectors that list the rest (marked DIFSECT), 127 FAT sector numbers and the next one's each
+    per = SECTOR // 4
     nfat = 1
     while True:
-        total = len(sectors) + nfat
-        if total <= nfat * (SECTOR // 4):
+        ndifat = 0 if nfat <= 109 else (nfat - 109 + per - 2) // (per - 1)
+        total = len(sectors) + nfat + ndifat
+        if total <= nfat * per:
             break
         nfat += 1
-    if nfat > 109:
-        raise ValueError("compound file too large")
     fat_start = len(sectors)
+    difat_start = fat_start + nfat
     fat += [FATSECT] * nfat
-    fat += [FREE] * (nfat * (SECTOR // 4) - len(fat))
+    fat += [DIFSECT] * ndifat
+    fat += [FREE] * (nfat * per - len(fat))
     fat_bytes = b"".join(struct.pack("<I", v) for v in fat)
     for k in range(nfat):
         sectors.append(fat_bytes[k * SECTOR:(k + 1) * SECTOR])
+    fat_ids = [fat_start + k for k in range(nfat)]
+    rest = fat_ids[109:]
+    for k in range(ndifat):
+        chunk = rest[k * (per - 1):(k + 1) * (per - 1)]
+        chunk += [FREE] * (per - 1 - len(chunk))
+        nxt = difat_start + k + 1 if k < ndifat - 1 else END
+        sectors.append(struct.pack("<%dI" % per, *(chunk + [nxt])))
     h = bytearray(512)
     h[:8] = SIG
     struct.pack_into("<HHHHHH", h, 24, 0x3E, 3, 0xFFFE, 9, 6, 0)
     struct.pack_into("<IIII", h, 40, 0, nfat, first_dir, 0)
-    struct.pack_into("<IIIII", h, 56, CUTOFF, first_mfat, nmfat, END, 0)
-    difat = [fat_start + k for k in range(nfat)] + [FREE] * (109 - nfat)
+    struct.pack_into("<IIIII", h, 56, CUTOFF, first_mfat, nmfat, difat_start if ndifat else END, ndifat)
+    difat = fat_ids[:109] + [FREE] * (109 - min(nfat, 109))
     struct.pack_into("<109I", h, 76, *difat)
     return bytes(h) + b"".join(sectors)
