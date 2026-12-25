@@ -212,6 +212,55 @@ try:
         win.deck.set_embedded_fonts([])
     else:
         print("skip SR-31: no DejaVu Sans Mono to test with")
+    # ------------------------------------------------------------ SR-60e the extension comes before "replace?"
+    class FakeChooser:
+        names, overwrite = [], []
+
+        def __init__(self, **k):
+            pass
+
+        def set_do_overwrite_confirmation(self, v):
+            FakeChooser.overwrite.append(v)
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+        def run(self):
+            return Gtk.ResponseType.ACCEPT
+
+        def get_filename(self):
+            return FakeChooser.names.pop(0) if FakeChooser.names else None
+    keep_fc = Gtk.FileChooserNative
+    Gtk.FileChooserNative = FakeChooser
+    try:
+        d60 = os.path.join(TMP, "sr60")
+        os.makedirs(d60)
+        there = os.path.join(d60, "Quarterly.pptx")
+        open(there, "wb").write(b"keep me")
+        del asked[:]
+        CONFIRM["answer"] = False
+        FakeChooser.names[:] = [os.path.join(d60, "Quarterly")]       # typed without its extension
+        r = win.act_save_as("pptx")
+        check(True not in FakeChooser.overwrite, "SR-60e: the Save dialog's own replace question (about the name as typed) is off")
+        check(len(asked) == 1 and "Quarterly.pptx" in asked[0][0],
+              "SR-60e: the replace question names the file actually written (Quarterly.pptx)")
+        check(not r and open(there, "rb").read() == b"keep me", "SR-60e: declining keeps the file there")
+        del asked[:]
+        CONFIRM["answer"] = True
+        FakeChooser.names[:] = [os.path.join(d60, "Quarterly")]
+        r = win.act_save_as("pptx")
+        check(r and len(asked) == 1 and zipfile.is_zipfile(there), "SR-60e: Replace writes Quarterly.pptx")
+        win.deck.modified = False
+        del asked[:]
+        open(os.path.join(d60, "Notes"), "wb").write(b"other file")
+        FakeChooser.names[:] = [os.path.join(d60, "Notes")]
+        r = win.act_save_as("pdf")
+        check(r and not asked and open(os.path.join(d60, "Notes"), "rb").read() == b"other file"
+              and os.path.exists(os.path.join(d60, "Notes.pdf")),
+              "SR-60e: a different file named like the typed name is not asked about nor touched")
+    finally:
+        Gtk.FileChooserNative = keep_fc
+        CONFIRM["answer"] = False
 except Exception:
     traceback.print_exc()
     FAILS.append("exception")

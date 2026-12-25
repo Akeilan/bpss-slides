@@ -773,35 +773,70 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         if self.current is not None:
             self._show_notes()
 
+    def _run_save_chooser(self, title, name, folder=None, filt=None):
+        """The desktop's Save dialog: the name chosen, or None. It does not ask about replacing a
+        file itself: the name it returns may still get its extension (ask_save_path asks then)."""
+        d = Gtk.FileChooserNative(title=title, transient_for=self, action=Gtk.FileChooserAction.SAVE)
+        d.set_do_overwrite_confirmation(False)
+        if filt:
+            f = Gtk.FileFilter()
+            f.set_name(filt[0])
+            f.add_pattern(filt[1])
+            d.add_filter(f)
+        d.set_current_name(name)
+        if folder and os.path.isdir(folder):
+            d.set_current_folder(folder)
+        r = d.run()
+        p = d.get_filename() if r == Gtk.ResponseType.ACCEPT else None
+        d.destroy()
+        return p
+
+    def ask_save_path(self, title, name, folder=None, filt=None, fix=None):
+        """A file name to save to, with its extension added by `fix` (name -> name) BEFORE the
+        question about replacing a file that is there, so the question is about the file that is
+        actually written (SR-60e). Declining the replacement shows the Save dialog again."""
+        while True:
+            p = self._run_save_chooser(title, name, folder, filt)
+            if not p:
+                return None
+            if fix:
+                p = fix(p)
+            if not os.path.exists(p) or self.dialogs.confirm(
+                    "'%s' already exists. Do you want to replace it?" % os.path.basename(p),
+                    "A file with that name is already in '%s'. Replacing it overwrites its contents."
+                    % os.path.basename(os.path.dirname(p) or "/"), "Replace"):
+                return p
+            name, folder = os.path.basename(p), os.path.dirname(p)
+
     def act_save_as(self, kind="pptx"):
         self._save_notes()
-        d = Gtk.FileChooserNative(title="Save As", transient_for=self, action=Gtk.FileChooserAction.SAVE)
-        d.set_do_overwrite_confirmation(True)
         names = {"pptx": "PowerPoint Presentation (*.pptx)", "ppsx": "PowerPoint Show (*.ppsx)",
                  "potx": "PowerPoint Template (*.potx)", "pdf": "PDF (*.pdf)"}
-        f = Gtk.FileFilter()
-        f.set_name(names.get(kind, kind))
-        f.add_pattern("*." + kind)
-        d.add_filter(f)
         base = self.title_text()
         rec = getattr(self, "recovered_from", None)
         if rec and not self.path:
             # a recovered copy offers its own name and folder back
             base = os.path.splitext(os.path.basename(rec))[0]
-        d.set_current_name(base + "." + kind)
+        folder = None
         if self.path:
-            d.set_current_folder(os.path.dirname(self.path))
+            folder = os.path.dirname(self.path)
         elif rec and os.path.isdir(os.path.dirname(rec)):
-            d.set_current_folder(os.path.dirname(rec))
-        r = d.run()
-        p = d.get_filename() if r == Gtk.ResponseType.ACCEPT else None
-        d.destroy()
+            folder = os.path.dirname(rec)
+        chosen = {"kind": kind}
+
+        def fix(p):
+            k = kind
+            if k != "pdf" and os.path.splitext(p)[1].lower() in NATIVE:
+                k = os.path.splitext(p)[1].lower()[1:]       # a name typed as .pptm stays .pptm
+            elif not p.lower().endswith("." + k):
+                p += "." + k
+            chosen["kind"] = k
+            return p
+
+        p = self.ask_save_path("Save As", base + "." + kind, folder, (names.get(kind, kind), "*." + kind), fix)
         if not p:
             return False
-        if kind != "pdf" and os.path.splitext(p)[1].lower() in NATIVE:
-            kind = os.path.splitext(p)[1].lower()[1:]       # a name typed as .pptm stays .pptm
-        elif not p.lower().endswith("." + kind):
-            p += "." + kind
+        kind = chosen["kind"]
         if kind == "pdf":
             from . import savefile
             try:
@@ -867,12 +902,13 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
         return self.act_save_as("pdf")
 
     def act_export_png(self, all_slides=False):
-        d = Gtk.FileChooserNative(title="Save as Picture", transient_for=self, action=Gtk.FileChooserAction.SAVE)
-        d.set_current_name("%s%s.png" % (self.title_text(), "" if all_slides else " - Slide %d" % (self.current + 1)))
-        d.set_do_overwrite_confirmation(True)
-        r = d.run()
-        p = d.get_filename() if r == Gtk.ResponseType.ACCEPT else None
-        d.destroy()
+        name = "%s%s.png" % (self.title_text(), "" if all_slides else " - Slide %d" % (self.current + 1))
+        if all_slides:
+            # the slides go into a folder named after the file; nothing is written under the name itself
+            p = self._run_save_chooser("Save as Picture", name)
+        else:
+            p = self.ask_save_path("Save as Picture", name,
+                                   fix=lambda q: q if q.lower().endswith(".png") else q + ".png")
         if not p:
             return
         if all_slides:
@@ -882,7 +918,7 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
                 self.deck.export_png(i, os.path.join(folder, "Slide%d.png" % (i + 1)), 1920)
             self.dialogs.info("Each slide was saved as a picture in\n%s" % folder)
         else:
-            self.deck.export_png(self.current, p if p.lower().endswith(".png") else p + ".png", 1920)
+            self.deck.export_png(self.current, p, 1920)
 
     def act_export_png_all(self):
         self.act_export_png(True)

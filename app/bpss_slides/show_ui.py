@@ -521,12 +521,8 @@ class ShowCommands:
         opts = video_dialog(self)
         if opts is None:
             return
-        fc = Gtk.FileChooserNative(title="Save as Video", transient_for=self, action=Gtk.FileChooserAction.SAVE)
-        fc.set_do_overwrite_confirmation(True)
-        fc.set_current_name(os.path.splitext(self.doc_name())[0] + ".mp4")
-        r = fc.run()
-        path = fc.get_filename() if r == Gtk.ResponseType.ACCEPT else None
-        fc.destroy()
+        path = self.ask_save_path("Save as Video", os.path.splitext(self.doc_name())[0] + ".mp4",
+                                  fix=lambda p: p if p.lower().endswith((".mp4", ".m4v")) else p + ".mp4")
         if path:
             self.export_video(path, *opts)
 
