@@ -23,6 +23,12 @@ STALE="$(find "$HERE/engine/src" "$HERE/engine/Cargo.toml" -newer "$ENGINE" 2>/d
 [ -z "$STALE" ] || { echo "the engine binary is older than its own source:" >&2
   echo "$STALE" | sed 's#^#  #' >&2
   echo "run engine/build-jammy.sh first (or set BPSS_SLIDES_ENGINE)" >&2; exit 1; }
+# The engine must not carry the build machine's folders (a home folder names its owner): build it
+# with engine/build-jammy.sh, which rewrites them to /cargo and /build (SR-50).
+if LC_ALL=C grep -qa '/home/' "$ENGINE"; then
+  echo "the engine names folders of the machine it was built on (/home/...): rebuild it with engine/build-jammy.sh" >&2
+  exit 1
+fi
 install -m 644 "$ENGINE" "$STAGE/usr/lib/bpss-slides/slides_core.so"
 cp -a "$HERE/share/templates" "$HERE/share/iconset" "$HERE/share/backdrops" "$STAGE/usr/share/bpss-slides/"
 mkdir -p "$STAGE/usr/share/doc/bpss-slides"
