@@ -166,17 +166,21 @@ def icons_dialog(win):
 # ---------------------------------------------------------------- screenshot
 def grab_screen():
     """The whole screen as a GdkPixbuf (gnome-screenshot when it's there, else the X root window)."""
-    path = tempfile.mktemp(prefix="bpss-shot-", suffix=".png")
     tool = shutil.which("gnome-screenshot")
     if tool:
+        fd, path = tempfile.mkstemp(prefix="bpss-shot-", suffix=".png")
+        os.close(fd)
         try:
             subprocess.run([tool, "-f", path], timeout=10, check=False)
-            if os.path.exists(path):
-                pb = GdkPixbuf.Pixbuf.new_from_file(path)
-                os.remove(path)
-                return pb
+            if os.path.exists(path) and os.path.getsize(path) > 0:
+                return GdkPixbuf.Pixbuf.new_from_file(path)
         except Exception:
             pass
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     root = Gdk.get_default_root_window()
     return Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
 
@@ -239,18 +243,23 @@ def poster_frame(path, w=640, h=360):
     """A still of a video (with ffmpeg), else a film picture."""
     ff = shutil.which("ffmpeg")
     if ff:
-        out = tempfile.mktemp(suffix=".png")
-        for at in ("1", "0"):
+        fd, out = tempfile.mkstemp(prefix="bpss-poster-", suffix=".png")
+        os.close(fd)
+        try:
+            for at in ("1", "0"):
+                try:
+                    subprocess.run([ff, "-y", "-loglevel", "error", "-ss", at, "-i", path, "-frames:v", "1", out],
+                                   timeout=30, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    break
+                if os.path.exists(out) and os.path.getsize(out) > 0:
+                    with open(out, "rb") as fh:
+                        return fh.read()
+        finally:
             try:
-                subprocess.run([ff, "-y", "-loglevel", "error", "-ss", at, "-i", path, "-frames:v", "1", out],
-                               timeout=30, check=False)
-            except (OSError, subprocess.TimeoutExpired):
-                break
-            if os.path.exists(out) and os.path.getsize(out) > 0:
-                with open(out, "rb") as fh:
-                    data = fh.read()
-                os.remove(out)
-                return data
+                os.unlink(out)
+            except OSError:
+                pass
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     cr = cairo.Context(s)
     cr.set_source_rgb(0.12, 0.12, 0.14)
