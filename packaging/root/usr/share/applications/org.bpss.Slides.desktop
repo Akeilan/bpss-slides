@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Presentations
+Name=BPSS Presentations
 GenericName=Presentation
 Comment=Part of the Basic Productivity Software Suite
 Exec=bpss-slides %F
