@@ -404,6 +404,7 @@ class ShowCommands:
         self.show_state = st
         if st is not None:
             self.recording_bar = RecordingBar(st, getattr(st, "show_window", None))
+            st._slide_t0 = time.time()
         return st
 
     def finish_rehearsal(self, st, keep=None):

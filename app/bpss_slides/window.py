@@ -420,8 +420,8 @@ class SlidesWindow(Backlog3Commands, EquationCommands, InkCommands, MediaCommand
             name += ":%d" % (tw.index(self) + 1)
         if self.imported_from:
             name += "  [Compatibility Mode]"
-        self.title_label.set_text("%s - %s" % (name, APP_NAME))
-        self.set_title("%s - %s" % (name, APP_NAME))
+        self.title_label.set_text("%s - BPSS %s" % (name, APP_NAME))
+        self.set_title("%s - BPSS %s" % (name, APP_NAME))
 
     def master_name(self, part):
         return "Basic" if part.endswith("slideMaster1.xml") else os.path.splitext(os.path.basename(part))[0]
